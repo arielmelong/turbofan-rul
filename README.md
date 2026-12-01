@@ -584,7 +584,7 @@ reports/       metrics and predictions of the runs shown above; cv/ holds out-of
                augmentation/ every augmentation run, test predictions, tests and figure
                drift_harm/ per-engine scores of every shift scenario, rates per scenario and figure
                ncmapss/ every N-CMAPSS prediction, tests, costs and figures
-docs/          project plan (PROJECT.md) and the write-up of the studies (paper.md)
+docs/          project plan (PROJECT.md) and the write-up of the studies (paper.md; LaTeX and PDF in paper/)
 deploy/        Hugging Face Space card; scripts/deploy_space.py publishes the Docker image there
 ```
 
@@ -592,7 +592,7 @@ deploy/        Hugging Face Space card; scripts/deploy_space.py publishes the Do
 
 The core of the project plan is done: the model comparison, the prediction intervals, the
 maintenance simulation, their use in the API, the notebooks that walk through them and a write-up
-([docs/paper.md](docs/paper.md)). Three extensions are done: data augmentation, whether a drift
+([docs/paper.md](docs/paper.md), [PDF](docs/paper/paper.pdf)). Three extensions are done: data augmentation, whether a drift
 alarm announces a loss of accuracy or coverage, and N-CMAPSS. Next: a model-aware drift check,
 which would weight each sensor by how much the predictions depend on it, and models that read the
 series inside each N-CMAPSS flight instead of its mean ([docs/PROJECT.md](docs/PROJECT.md)).

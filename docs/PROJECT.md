@@ -224,7 +224,8 @@ The reference interval, which ignores the sensors, is 118 cycles wide on every s
   on test.
   * They are about a third as wide as the reference interval.
   * Near failure, where decisions are made, they are 16 to 27 cycles wide.
-* **Hypothesis: half confirmed.**
+* **Hypothesis: rejected as written, in the safe direction on both counts** (first recorded as "half
+  confirmed"; corrected on 1 December 2026 when the paper was checked against the decision rule).
   * Coverage is reached on FD001/FD003, but it overshoots on test: 95 %, outside 90 ± 3, with 95 %
     intervals whose lower ends (91.4 and 91.0) sit above 90 %.
   * The predicted degradation on FD002/FD004 **does not happen**. After the per-regime

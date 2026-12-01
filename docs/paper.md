@@ -1,5 +1,8 @@
 # Is the prediction interval worth it? Remaining useful life, conformal intervals and maintenance cost on C-MAPSS
 
+Ariel Tresor Djiola Melong · [PDF version](paper/paper.pdf) ·
+[live demo](https://huggingface.co/spaces/arielmelong/turbofan-rul)
+
 ## Abstract
 
 Work on remaining useful life (RUL) is usually ranked by RMSE. A maintenance planner needs to know
@@ -50,8 +53,9 @@ protocol and a decision rule written down before the experiment:
   preventive-replacement cost.
 
 Every claim below comes with a bootstrap interval over engines or a statistical test. Every result is
-rebuilt by one `make` target of the accompanying repository and checked by a short run in CI. The
-final model, its interval and the decision rule are served by a REST API.
+rebuilt by one `make` target of the accompanying repository, and the C-MAPSS studies are checked by a
+short run in CI (the N-CMAPSS data, 16 GB, are too large for CI). The final model, its interval and
+the decision rule are served by a REST API.
 
 ## 2. Data and protocol
 
@@ -117,12 +121,14 @@ zero.
 * **Data.** For each subset and seed, the training engines are split 80/20 by engine; the 20 % serve
   only for early stopping. Every model sees the same standardised windows and the same capped target,
   and is scored once on the official test engines.
-* **Models.** Seven regressors, five seeds each:
+* **Models.** Six regressors, five seeds each:
   * histogram gradient boosting (GB) with the selected features, and with the plain window
     statistics only;
   * a 1D CNN after Li et al. (2018);
   * InceptionTime (Ismail Fawaz et al., 2020);
   * MiniRocket (Dempster et al., 2021) and DrCIF (Middlehurst et al., 2021), from aeon.
+* **Control.** GB on the plain window statistics, trained on every window instead of every third,
+  measures what the thinning below costs.
 * **Compute.** To fit a laptop CPU (about 26 hours in all), every model trains on every 3rd window.
   DrCIF uses 50 trees instead of 200, and InceptionTime is one network instead of an ensemble of five.
 
@@ -143,25 +149,31 @@ cycles, except MiniRocket on FD001 (1.6).
 **RQ1: no; the hypothesis is rejected.**
 
 * **The ranking.** The Friedman test over the 20 blocks gives p = 2 × 10⁻¹⁸. The Wilcoxon–Holm tests
-  separate every pair except DrCIF and MiniRocket. The order is the same against capped truth, on the
-  NASA score and on validation RMSE.
+  separate every pair except DrCIF and MiniRocket. The order is the same against capped truth and on
+  validation RMSE; on the NASA score only that inseparable pair swaps.
 * **MiniRocket**, expected to match gradient boosting, is 5.0 to 8.2 cycles worse. Its 95 % interval
-  lies above zero on all four subsets, and on FD002/FD004 it takes more than 100 times longer to fit.
+  lies above zero on all four subsets, and on FD002/FD004 its median fit takes more than 100 times
+  longer.
 * **The gap is not only the extra features.** With the same information as the sequence models,
   gradient boosting still ranks second and beats the CNN in 18 of 20 blocks.
 * **The selected features add a significant test gain** on FD002 (−2.52 [−3.71, −1.39]) and FD004
   (−0.77 [−1.41, −0.11]). On FD003 the cross-validation gain of −1.30 shrinks to −0.32 [−1.48, +0.95].
+* **Thinning costs little.** The control trained on every window is 0.1–0.2 cycles worse than the
+  thinned GB on FD001, FD002 and FD004, and 0.5 cycles better on FD003 (13.6, 26.6, 14.0 and 27.1
+  cycles).
 * **The simpler CNN beats InceptionTime** on FD001 to FD003 and ties on FD004, at a sixth to a
-  fourteenth of the fit time.
+  fourteenth of the median fit time.
   * InceptionTime ends in global average pooling, which discards where in the window a pattern
     occurs. An earlier pooled version of the CNN was 3 cycles worse on validation.
   * This is a likely explanation, not a tested one.
 * **No model removes the optimistic bias near failure.** Among test engines with fewer than 30
-  cycles left, gradient boosting over-estimates the RUL of 56–72 %, and the CNN of 81–96 % on FD002
+  cycles left, gradient boosting over-estimates the RUL of 56–72 %, and the CNN of 88–95 % on FD002
   to FD004. This bias drives RQ3.
 
 The five seeds share the same test engines, so the Friedman and Wilcoxon p-values are optimistic. The
-bootstrap intervals, which resample test engines with the seeds stacked, reach the same conclusion.
+bootstrap intervals, which resample test engines with the seeds stacked, separate GB with the
+selected features from every sequence model on every subset but one case: the CNN on FD003
+(+2.13 [−0.08, +4.35]).
 
 ## 5. RQ2: prediction intervals
 
@@ -198,7 +210,9 @@ interval, the 5–95 % range of the targets, ignores the sensors and is 118 cycl
 | True RUL below the lower bound, test | 1.8 % | 3.6 % | 3.8 % | 3.1 % |
 | Validation engines covered < 80 % of the time | 9 % | 14 % | 18 % | 13 % |
 
-**RQ2: yes. The hypothesis is half confirmed.**
+**RQ2: yes. The hypothesis, as written, is rejected, in the safe direction on both counts:**
+test coverage overshoots the 90 ± 3 band on FD001/FD003 (95.2 % and 94.8 %), and FD002/FD004 do
+not degrade.
 
 * **Coverage and width.** Calibrated intervals reach 90 % on all four subsets, on validation and on
   test, at about a third of the reference width.
@@ -209,7 +223,7 @@ interval, the 5–95 % range of the targets, ignores the sensors and is 118 cycl
   is not significant.
 * **The expected degradation on FD002/FD004 does not happen.** After per-regime standardisation,
   they behave like the single-condition subsets.
-* **The test coverage overshoots** to 95 % on FD001/FD003.
+* **The test coverage overshoots** to about 95 % on FD001, FD003 and FD004 (93.7 % on FD002).
   * The guarantee is marginal over calibration windows spread evenly over 0–150 cycles. The test set
     mixes the bands in other proportions.
   * Its easy ends (true RUL < 30, and beyond the cap) are covered 92–100 % of the time.
@@ -269,14 +283,17 @@ Oracle = 1.
 | | point, untuned | 2.91 | 2.87 | 2.87 | 3.20 |
 | | point, tuned | 1.09 [1.05, 1.18] | 1.08 [1.06, 1.11] | 1.07 [1.04, 1.12] | 1.14 [1.10, 1.18] |
 | | interval 90 % | 1.07 [1.05, 1.11] | 1.12 [1.07, 1.19] | 1.08 [1.03, 1.14] | 1.17 [1.12, 1.23] |
+| | interval, tuned | 1.08 [1.05, 1.15] | 1.09 [1.06, 1.12] | 1.08 [1.04, 1.15] | 1.12 [1.09, 1.15] |
 | 20 | fixed age | 2.35 [2.25, 2.46] | 2.36 [2.29, 2.42] | 3.04 [2.84, 3.26] | 2.73 [2.63, 2.83] |
 | | point, untuned | 10.05 | 9.85 | 9.86 | 11.40 |
 | | point, tuned | 1.25 [1.05, 1.65] | 1.16 [1.06, 1.30] | 1.17 [1.04, 1.41] | 1.20 [1.11, 1.36] |
 | | interval 90 % | 1.13 [1.05, 1.30] | 1.45 [1.19, 1.78] | 1.23 [1.03, 1.55] | 1.55 [1.31, 1.84] |
+| | interval, tuned | 1.21 [1.05, 1.53] | 1.21 [1.08, 1.38] | 1.21 [1.05, 1.49] | 1.21 [1.14, 1.31] |
 | 100 | fixed age | 3.41 [3.26, 3.57] | 3.43 [3.34, 3.52] | 5.32 [4.98, 5.70] | 4.39 [4.23, 4.56] |
 | | point, untuned | 48.2 | 47.1 | 47.2 | 55.1 |
 | | point, tuned | 2.09 [1.05, 4.17] | 1.55 [1.06, 2.28] | 1.67 [1.04, 2.91] | 1.56 [1.11, 2.37] |
 | | interval 90 % | 1.47 [1.05, 2.31] | 3.17 [1.83, 4.91] | 2.06 [1.03, 3.70] | 3.61 [2.33, 5.13] |
+| | interval, tuned | 1.88 [1.05, 3.55] | 1.64 [1.07, 2.46] | 1.88 [1.05, 3.34] | 1.53 [1.16, 2.07] |
 
 ![Cost per engine life against C_f / C_p, lead time 10 cycles](../reports/decisions/cost_curves.png)
 
@@ -285,8 +302,9 @@ Oracle = 1.
 * The tuned interval policy saves 0.57–0.73 C_p per life at C_f / C_p = 5, and 1.5–3.4 at 100. The
   gap is significant everywhere except FD001 at 100 (−1.53 [−2.48, +0.20]).
 * The tuned point policy does the same.
-* A fixed age has to come before most failures, so it wastes 120 to 200 cycles per engine, 40–80 % of
-  an average life. The prediction policies waste 8 to 34 cycles and let 0.3–2.4 % of engines fail.
+* A fixed age has to come before most failures, so it wastes 80 to 110 cycles per engine at
+  C_f / C_p = 5 (40–44 % of an average life) and 145 to 200 at 100 (71–81 %). The prediction
+  policies waste 8 to 34 cycles and let 0.3–2.4 % of engines fail.
 
 **Against the point prediction: it depends on how the prediction is used.**
 
@@ -366,13 +384,14 @@ reproduce the five-seed near-failure margins of RQ3 within 0.25 cycles.
 * **Fault modes.** On FD003, HPC-mode engines are covered 85 % of the time and fan-mode engines 96 %.
   The mode is known only at failure, so the interval cannot be calibrated per mode.
 * **Monitoring.** The drift alarm does not tell whether the model has become worse. For single-sensor
-  faults it is barely more likely after an alarm than without one (appendix B).
+  faults, harm is about as likely after an alarm as without one: 7–17 % against 6–11 % of batches
+  (appendix B).
 
 ## 9. Conclusion
 
 * **A tuned tabular model is a strong baseline.** On C-MAPSS, gradient boosting with a few
-  engine-level features beats four time-series models and a CNN. The rank tests and the engine
-  bootstrap agree.
+  engine-level features beats four time-series models and a CNN. The rank tests agree, and so does
+  the engine bootstrap except against the CNN on FD003.
 * **Calibrated intervals hold** on all four subsets, including those with six operating conditions,
   and they are narrow where decisions are made.
 * **The prediction pays only with a margin.** Acting on it halves the cost of a fixed replacement age
@@ -410,8 +429,8 @@ model.
 
 ## Appendix A. Does data augmentation help? (RQ4)
 
-The CNN of section 4 sees one training window in three and trails gradient boosting by 0.7 to 1.9
-cycles. Too little data is a natural suspect. We tested three augmentations of the standardised
+The CNN of section 4 sees one training window in three and trails gradient boosting on the same
+window statistics by 0.7 to 1.9 cycles. Too little data is a natural suspect. We tested three augmentations of the standardised
 windows. Their sizes were measured on the training engines of each split and fixed before any run:
 
 * **jitter:** white noise with half the cycle-to-cycle noise of each sensor;
@@ -423,7 +442,7 @@ windows. Their sizes were measured on the training engines of each split and fix
   λ ~ Beta(0.2, 0.2).
 
 The CNN receives fresh augmentations at every epoch; early stopping uses clean validation windows.
-Gradient boosting (v1.0 summaries, the same information as the CNN) receives its training windows
+Gradient boosting (plain window statistics, the same information as the CNN) receives its training windows
 plus two augmented copies. The split, seeds and thinning are those of section 4. Without
 augmentation, the runs reproduce section 4 to within 5·10⁻⁵ cycles.
 
@@ -444,7 +463,8 @@ comparisons.
     optimistic bias from 9.1 to 6.8.
   * On the three other subsets the intervals include zero.
   * With `offset`, the CNN still trails gradient boosting on every subset, by 0.6 to 1.5 cycles.
-* **Generic augmentations do not help.** `jitter` changes nothing. `mixup` raises the CNN's
+* **Generic augmentations do not help.** `jitter` changes nothing overall (p = 1); per subset its
+  largest effect is −0.28 cycles on FD004. `mixup` raises the CNN's
   validation error close to failure by 0.71 cycles (p = 0.02).
 * **Gradient boosting gains nothing on test.** `offset` and `mixup` lower its validation error by
   0.23 and 0.14 cycles (significant), too little to show on 100 to 259 test engines. Three times
@@ -558,7 +578,7 @@ engines.
 | | C-MAPSS | N-CMAPSS |
 | --- | --- | --- |
 | GB+features, test RMSE | 13.4–26.4 cycles (raw truth) | 6.93 flights |
-| Runner-up, minus GB+features | GB, v1.0 features | DrCIF, +0.76 [−0.26, +1.82] |
+| Runner-up, minus GB+features | GB, window statistics only | DrCIF, +0.76 [−0.26, +1.82] |
 | Mean rank of GB+features (blocks) | 1.12 (20) | 1.78 (45) |
 | 90 % interval: test coverage | 94–95 % | 95.5 % [93.3, 97.4] |
 | Width / reference width | 0.28–0.35 | 0.36 |
@@ -570,8 +590,8 @@ engines.
   * GB+features has the lowest RMSE and the best mean rank. Wilcoxon–Holm and the bootstrap
     separate it from GB (+0.98), the CNN, InceptionTime and MiniRocket (+3.2 to +5.0).
   * DrCIF is not separated: it wins 15 of 45 blocks, Holm p = 0.13. It was last but one on C-MAPSS.
-    Its interval statistics over sub-windows resemble the Phase 2 features, a likely but untested
-    reason.
+    Its interval statistics over sub-windows resemble the window features of section 3, a likely but
+    untested reason.
 * **H6b, the interval covers at least 87 % and is at most half the reference width: holds.**
   * Coverage is 95.5 % for a nominal 90 %. It overshoots as on C-MAPSS; out of fold it is 89.6 %.
   * Near failure the interval is 6.7 flights wide.
@@ -585,9 +605,9 @@ engines.
   * The tuned interval and the tuned point policy differ by up to 3.2 C_p at C_f / C_p = 100, with
     every interval including zero.
 * **One engine separates interval and point.**
-  * Engine 812 (DS08a) has a prediction that stops at 24.1 flights, 12 flights before failure. The
-    tuned point threshold is 4 + 20 = 24 flights, so the point policy never fires and the engine
-    fails in every seed.
+  * From 12 flights before failure onwards, the prediction for engine 812 (DS08a) stays at 24.1
+    flights. The tuned point threshold is 4 + 20 = 24 flights, so the point policy never fires and
+    the engine fails in every seed.
   * At α = 0.01 the interval subtracts 23–31 flights in that prediction band, so it fires in time.
     The price is 5 more flights wasted per engine.
   * The section 6 reading stands: the interval acts as a wider margin, not as extra information.

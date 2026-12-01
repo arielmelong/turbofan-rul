@@ -14,3 +14,11 @@ data/ncmapss/
 # static demo built by scripts/build_static_demo.py
 site/
 prof.out
+
+# LaTeX build files (docs/paper)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz

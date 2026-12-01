@@ -1,0 +1,850 @@
+% LaTeX version of docs/paper.md. Build: latexmk -pdf paper.tex (or pdflatex twice).
+% Packages: microtype booktabs natbib caption siunitx threeparttable geometry (plus a standard base).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage[round]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt}
+\setlist[itemize,2]{label=--}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.12}
+
+\newcommand{\RQ}[1]{\textbf{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Cratio}{$C_f/C_p$}
+\newcommand{\m}{\ensuremath{-}}   % a true minus sign in text
+
+\hypersetup{pdftitle={Is the prediction interval worth it? Remaining useful life, conformal intervals and maintenance cost on C-MAPSS}}
+
+\title{Is the prediction interval worth it?\\[2pt]
+\large Remaining useful life, conformal intervals and maintenance cost on C-MAPSS}
+\author{\textbf{Ariel Tresor Djiola Melong}\\[6pt]
+\small Code, data download and every result:
+\href{https://github.com/arielmelong/turbofan-rul}{\texttt{github.com/arielmelong/turbofan-rul}}\\
+\small Live demo: \href{https://huggingface.co/spaces/arielmelong/turbofan-rul}{\texttt{huggingface.co/spaces/arielmelong/turbofan-rul}}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Work on remaining useful life (RUL) is usually ranked by RMSE. A maintenance planner needs to know
+two more things: how far the number can be trusted, and when to act. This study asks three questions
+on all four subsets of NASA C-MAPSS. The protocol of each was fixed before the experiment.
+(1)~Do time-series regressors beat gradient boosting?
+(2)~Can conformal prediction intervals reach their nominal coverage while staying narrow?
+(3)~Does a replacement policy driven by the interval cost less than one driven by the point
+prediction or by a fixed replacement age?
+
+Gradient boosting on window statistics and three engine-level features ranks first on every subset.
+The critical-difference test separates it from MiniRocket, DrCIF, InceptionTime and a 1D CNN, and
+MiniRocket is 5 to 8 cycles worse. Conformal intervals calibrated per band of predicted RUL reach
+90\,\% coverage on all four subsets and are 16 to 27 cycles wide close to failure.
+
+In a simulation on run-to-failure engines, acting on the prediction costs about half as much as a
+Weibull-optimal fixed age when a failure costs 20 preventive replacements. Read as is, however, the
+prediction lets half the engines fail. The interval fixes this, but only as a safety margin: a margin
+tuned on past engines does as well. The interval's value is to set that margin without tuning, and
+90\,\% is the right level on two subsets only.
+
+On N-CMAPSS, whose test engines run to failure, the model ranking and the interval largely hold.
+The prediction read as is again lets half the engines fail. The gain over a fixed age, however,
+shrinks a lot (appendix~\ref{app:ncmapss}).
+\end{abstract}
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Prognostics papers on C-MAPSS \citep{saxena2008} compare models by RMSE on the official test
+engines, often from a single run. Three things limit what such a comparison can say.
+\begin{itemize}
+  \item \textbf{Noise.} With 100 test engines, the 95\,\% bootstrap interval of one model's RMSE spans
+    about five cycles. That is more than the gap between many published models.
+  \item \textbf{Trust.} A point prediction says nothing about how far it can be trusted.
+  \item \textbf{Cost.} RMSE does not measure what a maintenance decision costs.
+\end{itemize}
+
+This study replaces the single ranking with three research questions, each with a hypothesis, a
+protocol and a decision rule written down before the experiment:
+\begin{itemize}
+  \item \RQ{RQ1:} do time-series regressors (MiniRocket, DrCIF, InceptionTime) beat gradient boosting
+    and a 1D CNN on FD001 to FD004? \emph{Hypothesis:} MiniRocket matches or beats gradient boosting at
+    similar cost.
+  \item \RQ{RQ2:} can prediction intervals reach 90\,\% coverage while staying narrow enough to be
+    useful? \emph{Hypothesis:} conformal intervals stay within $90 \pm 3$ points on FD001/FD003 and
+    degrade on FD002/FD004.
+  \item \RQ{RQ3:} does a policy that uses the interval cost less than one that uses the point
+    prediction or a fixed replacement age? \emph{Hypothesis:} yes, and the gap grows with the ratio of
+    failure cost to preventive-replacement cost.
+\end{itemize}
+
+Every claim below comes with a bootstrap interval over engines or a statistical test. Every result is
+rebuilt by one \code{make} target of the accompanying repository, and the C-MAPSS studies are checked by
+a short run in CI (the N-CMAPSS data, 16\,GB, are too large for CI). The final model, its interval and
+the decision rule are served by a REST API.
+
+%% ---------------------------------------------------------------------------
+\section{Data and protocol}\label{sec:data}
+
+C-MAPSS simulates turbofan engines that degrade until failure.
+\begin{itemize}
+  \item \textbf{Subsets.} FD001 and FD003 run under one operating condition; FD002 and FD004 switch
+    between six. FD001 and FD002 have one fault mode (HPC degradation); FD003 and FD004 have two (HPC
+    and fan).
+  \item \textbf{Size.} There are 100 to 260 training engines and 100 to 259 test engines per subset.
+  \item \textbf{Training engines} run to failure, so their true RUL is known at every cycle.
+  \item \textbf{Test engines} stop at an unknown point before failure, and only the RUL at their last
+    cycle is given.
+\end{itemize}
+
+\paragraph{Selection never uses the test set.} All choices are made by 5-fold cross-validation
+grouped by engine: windows of one engine overlap, so a split by window would leak. The feature
+pipeline (regime clustering, scaling, sensor selection) is refitted inside every fold.
+
+\paragraph{Test engines are used once,} for the final numbers of RQ1 and RQ2. RQ3 cannot use them at
+all, because the outcome of a decision is unknown for an engine that stops before failure.
+
+\paragraph{Validation errors are measured on windows with true RUL $\le 150$.} Test RULs stop at 145
+(FD001/FD003) and 195 (FD002/FD004), while 27--39\,\% of training windows lie beyond 150 cycles.
+
+\paragraph{Statistics.}
+\begin{itemize}
+  \item Differences between models or policies are paired on the same engines.
+  \item Their 95\,\% intervals come from a bootstrap that resamples whole engines (2,000 resamples,
+    seeds stacked).
+  \item The model ranking uses a Friedman test over subset $\times$ seed blocks, then Wilcoxon
+    signed-rank tests with Holm correction \citep{demsar2006}.
+\end{itemize}
+
+\paragraph{Target.} The RUL is capped at 125 cycles, as is common \citep{li2018}. The cap was tested
+against 100 and 150 in cross-validation: both were worse on every subset (+1.0 to +4.1 cycles of
+RMSE). RMSE is reported against both the raw and the capped truth, since the literature uses both.
+
+%% ---------------------------------------------------------------------------
+\section{Features}\label{sec:features}
+
+A data analysis on all four subsets set the pipeline.
+\begin{itemize}
+  \item \textbf{Operating regimes.} On FD002/FD004, $k$-means on the three operational settings
+    recovers the six regimes exactly. The regime explains $\ge 99.9\,\%$ (median) of sensor variance,
+    and it changes between 82--83\,\% of consecutive cycles. Each sensor is therefore standardised
+    within its regime, row by row.
+  \item \textbf{Base features.} Over a 30-cycle window, each informative sensor gives four
+    statistics: last value, mean, standard deviation and slope.
+  \item \textbf{Candidate features}, each tested alone against this default on the same out-of-fold
+    windows:
+    \begin{itemize}
+      \item \emph{baseline}: the window mean minus the mean of the engine's first 10 cycles;
+      \item \emph{age}: the cycle number;
+      \item \emph{weighting}: windows near failure weigh more in training;
+      \item dropping the near-constant sensor \code{s\_6};
+      \item regime history.
+    \end{itemize}
+\end{itemize}
+
+A candidate was kept for a subset only if its 95\,\% interval for the change in RMSE lay entirely
+below zero.
+\begin{itemize}
+  \item \textbf{FD001:} nothing was kept.
+  \item \textbf{FD002:} baseline and age, for $18.4 \to 14.4$ cycles ($-3.97$ $[-4.54, -3.35]$).
+  \item \textbf{FD003:} age, for $16.0 \to 14.7$.
+  \item \textbf{FD004:} age and weighting, for $18.4 \to 17.6$.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{RQ1: model comparison}\label{sec:rq1}
+
+\paragraph{Protocol.}
+\begin{itemize}
+  \item \textbf{Data.} For each subset and seed, the training engines are split 80/20 by engine; the
+    20\,\% serve only for early stopping. Every model sees the same standardised windows and the same
+    capped target, and is scored once on the official test engines.
+  \item \textbf{Models.} Six regressors, five seeds each:
+    \begin{itemize}
+      \item histogram gradient boosting (GB) with the selected features, and with the plain window
+        statistics only;
+      \item a 1D CNN after \citet{li2018};
+      \item InceptionTime \citep{ismailfawaz2020};
+      \item MiniRocket \citep{dempster2021} and DrCIF \citep{middlehurst2021}, from aeon.
+    \end{itemize}
+  \item \textbf{Control.} GB on the plain window statistics, trained on every window instead of every
+    third, measures what the thinning below costs.
+  \item \textbf{Compute.} To fit a laptop CPU (about 26 hours in all), every model trains on every 3rd
+    window. DrCIF uses 50 trees instead of 200, and InceptionTime is one network instead of an ensemble
+    of five.
+\end{itemize}
+
+\begin{table}[ht]
+\centering\small
+\caption{Test RMSE against raw / capped truth, mean over five seeds. Standard deviation
+$\le 0.9$ cycles, except MiniRocket on FD001 (1.6).}\label{tab:rq1}
+\begin{tabular}{lccccc}
+\toprule
+Model & FD001 & FD002 & FD003 & FD004 & Mean rank \\
+\midrule
+GB, selected features       & \textbf{13.4 / 12.2} & \textbf{23.9 / 11.3} & \textbf{14.1 / 12.5} & \textbf{26.4 / 13.7} & 1.12 \\
+GB, window statistics only  & 13.4 / 12.2 & 26.4 / 13.7 & 14.5 / 13.0 & 27.2 / 14.8 & 1.98 \\
+1D CNN                      & 15.3 / 14.2 & 27.1 / 15.2 & 16.3 / 15.2 & 29.0 / 17.6 & 3.10 \\
+InceptionTime               & 17.2 / 15.9 & 29.4 / 16.6 & 17.7 / 16.5 & 28.9 / 17.5 & 3.85 \\
+DrCIF                       & 18.8 / 17.4 & 30.9 / 17.6 & 19.8 / 18.3 & 31.0 / 18.9 & 5.40 \\
+MiniRocket                  & 18.4 / 17.2 & 32.1 / 20.7 & 19.1 / 17.5 & 33.5 / 22.3 & 5.55 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/critical_difference.png}
+\caption{Critical-difference diagram over 4 subsets $\times$ 5 seeds (mean rank, lower is better;
+models joined by a bar are not separated by the Wilcoxon--Holm tests).}\label{fig:cd}
+\end{figure}
+
+\paragraph{RQ1: no; the hypothesis is rejected.}
+\begin{itemize}
+  \item \textbf{The ranking.} The Friedman test over the 20 blocks gives $p = 2 \times 10^{-18}$. The
+    Wilcoxon--Holm tests separate every pair except DrCIF and MiniRocket (figure~\ref{fig:cd}). The
+    order is the same against capped truth and on validation RMSE; on the NASA score only that
+    inseparable pair swaps.
+  \item \textbf{MiniRocket}, expected to match gradient boosting, is 5.0 to 8.2 cycles worse. Its
+    95\,\% interval lies above zero on all four subsets, and on FD002/FD004 its median fit takes more
+    than 100 times longer.
+  \item \textbf{The gap is not only the extra features.} With the same information as the sequence
+    models, gradient boosting still ranks second and beats the CNN in 18 of 20 blocks.
+  \item \textbf{The selected features add a significant test gain} on FD002 ($-2.52$
+    $[-3.71, -1.39]$) and FD004 ($-0.77$ $[-1.41, -0.11]$). On FD003 the cross-validation gain of
+    $-1.30$ shrinks to $-0.32$ $[-1.48, +0.95]$.
+  \item \textbf{Thinning costs little.} The control trained on every window is 0.1--0.2 cycles worse
+    than the thinned GB on FD001, FD002 and FD004, and 0.5 cycles better on FD003 (13.6, 26.6, 14.0
+    and 27.1 cycles).
+  \item \textbf{The simpler CNN beats InceptionTime} on FD001 to FD003 and ties on FD004, at a sixth
+    to a fourteenth of the median fit time.
+    \begin{itemize}
+      \item InceptionTime ends in global average pooling, which discards where in the window a
+        pattern occurs. An earlier pooled version of the CNN was 3 cycles worse on validation.
+      \item This is a likely explanation, not a tested one.
+    \end{itemize}
+  \item \textbf{No model removes the optimistic bias near failure.} Among test engines with fewer
+    than 30 cycles left, gradient boosting over-estimates the RUL of 56--72\,\%, and the CNN of
+    88--95\,\% on FD002 to FD004. This bias drives RQ3.
+\end{itemize}
+
+The five seeds share the same test engines, so the Friedman and Wilcoxon $p$-values are optimistic.
+The bootstrap intervals, which resample test engines with the seeds stacked, separate GB with the
+selected features from every sequence model on every subset but one case: the CNN on FD003
+($+2.13$ $[-0.08, +4.35]$).
+
+%% ---------------------------------------------------------------------------
+\section{RQ2: prediction intervals}\label{sec:rq2}
+
+\paragraph{Calibration with CV+} \citep{barber2021}.
+\begin{itemize}
+  \item The fitting engines are split into 5 folds by engine.
+  \item Every held-out window with true RUL $\le 150$ is scored by the fold model that did not see
+    its engine.
+  \item A new window is predicted by all five fold models.
+\end{itemize}
+The intervals are for the capped RUL and are clipped to $[0, 125]$. The dangerous miss, a true RUL
+below the lower bound, does not depend on this convention.
+
+\paragraph{Methods,} at a nominal level of 90\,\%:
+\begin{itemize}
+  \item \textbf{QR:} quantile regression with gradient boosting, uncalibrated;
+  \item \textbf{CP:} conformal prediction on the absolute residual;
+  \item \textbf{CP-bins:} CP calibrated separately for predicted RUL $< 50$, 50--100 and $\ge 100$
+    (a Mondrian variant);
+  \item \textbf{CQR:} conformalised quantile regression \citep{romano2019}.
+\end{itemize}
+
+\paragraph{Selection rule.} The lowest validation Winkler score among the methods with mean
+validation coverage $\ge 87\,\%$ on every subset. It picks CP-bins: 49.6, against 55.6 for CP, 61.1
+for CQR and 64.9 for QR.
+
+\begin{table}[ht]
+\centering\small
+\caption{CP-bins at 90\,\%, mean over five seeds, coverage against capped truth. The reference
+interval, the 5--95\,\% range of the targets, ignores the sensors and is 118 cycles wide.}\label{tab:rq2}
+\begin{tabular}{lcccc}
+\toprule
+ & FD001 & FD002 & FD003 & FD004 \\
+\midrule
+Validation coverage & 93.4\,\% & 93.4\,\% & 90.2\,\% & 92.5\,\% \\
+Test coverage & 95.2\,\% & 93.7\,\% & 94.8\,\% & 94.8\,\% \\
+\quad 95\,\% CI over engines & [91.4, 98.2] & [90.8, 96.3] & [91.0, 98.0] & [92.1, 97.2] \\
+Mean width, test (cycles) & 39.8 & 33.6 & 37.2 & 41.8 \\
+Width, true RUL $< 30$, validation & 20.1 & 15.9 & 17.6 & 26.8 \\
+True RUL below lower bound, test & 1.8\,\% & 3.6\,\% & 3.8\,\% & 3.1\,\% \\
+Validation engines covered $< 80\,\%$ & 9\,\% & 14\,\% & 18\,\% & 13\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{RQ2: yes. The hypothesis, as written, is rejected, in the safe direction on both counts:}
+test coverage overshoots the $90 \pm 3$ band on FD001/FD003 (95.2\,\% and 94.8\,\%), and FD002/FD004
+do not degrade.
+\begin{itemize}
+  \item \textbf{Coverage and width.} Calibrated intervals reach 90\,\% on all four subsets, on
+    validation and on test, at about a third of the reference width.
+  \item \textbf{Calibration is necessary.} QR alone covers 68--82\,\% on validation and leaves the
+    true RUL below the lower bound for 13--17\,\% of test engines.
+  \item \textbf{Calibrating per band halves the width near failure} (16--27 against 36--44 cycles for
+    CP) at the same coverage. Its test Winkler score is lower than CP's on FD002 to FD004; on FD001 the
+    difference is not significant.
+  \item \textbf{The expected degradation on FD002/FD004 does not happen.} After per-regime
+    standardisation, they behave like the single-condition subsets.
+  \item \textbf{The test coverage overshoots} to about 95\,\% on FD001, FD003 and FD004 (93.7\,\% on
+    FD002).
+    \begin{itemize}
+      \item The guarantee is marginal over calibration windows spread evenly over 0--150 cycles. The
+        test set mixes the bands in other proportions.
+      \item Its easy ends (true RUL $< 30$, and beyond the cap) are covered 92--100\,\% of the time.
+      \item Between 30 and 125 cycles, coverage is 89--94\,\%, except one band of FD003.
+    \end{itemize}
+  \item \textbf{Coverage is marginal, not per engine.} 9--18\,\% of validation engines are covered on
+    fewer than 80\,\% of their windows. When the model misjudges an engine, it misjudges it for many
+    consecutive cycles. A maintenance simulation therefore has to resample engines, not windows.
+\end{itemize}
+
+Windows of one engine are not exchangeable, so the finite-sample guarantee of CV+ holds only
+approximately. Calibration and test still use disjoint engines.
+
+%% ---------------------------------------------------------------------------
+\section{RQ3: maintenance decisions}\label{sec:rq3}
+
+\paragraph{Data.}
+\begin{itemize}
+  \item The simulation runs on all training engines, which run to failure, with out-of-fold
+    predictions: 5 seeds $\times$ 5 folds by engine, every window from cycle 30 to failure.
+  \item The CP-bins quantiles of an engine come from the windows of the other four folds
+    (cross-conformal). Their 90\,\% intervals cover 89.8--89.9\,\% of windows on every subset.
+\end{itemize}
+
+\paragraph{Decision model.}
+\begin{itemize}
+  \item A replacement takes a lead time of $L = 10$ cycles to organise; $L = 20$ is a sensitivity
+    check.
+  \item At every cycle $t$, the policy sees the current prediction. The first time its rule fires,
+    the replacement happens at $t + L$.
+  \item It is \textbf{preventive} if the engine still runs at $t + L$, and costs $C_p$. Otherwise, or
+    if the rule never fires, the engine \textbf{fails} and costs $C_f$.
+\end{itemize}
+
+\paragraph{Cost} is a renewal-reward rate: total cost over total cycles of use, times the mean life,
+in units of $C_p$. Replacing at the last possible moment costs 1, and running to failure costs
+\Cratio. Wasted life is paid through more frequent replacements, so it needs no price per cycle.
+
+\paragraph{Policies.}
+\begin{itemize}
+  \item \textbf{Oracle:} knows the true RUL; costs 1.
+  \item \textbf{Fixed age:} the age that minimises the cost rate of a Weibull distribution fitted to
+    the lifetimes of the other folds.
+  \item \textbf{Point:} fires when the prediction $\le L + m$.
+  \item \textbf{Interval:} fires when the CP-bins lower bound at level $1 - \alpha$ is $\le L$.
+\end{itemize}
+The point and interval policies run in two versions:
+\begin{itemize}
+  \item \textbf{Untuned:} $m = 0$ (the prediction read as is) and $\alpha = 0.1$ (the 90\,\% interval
+    of RQ2).
+  \item \textbf{Tuned:} $m$ or $\alpha$ chosen, for each cost ratio, to minimise the cost on the
+    engines of the other four folds, with the interval recalibrated without them.
+\end{itemize}
+
+\paragraph{Expectation stated before running.} Near failure, CP-bins subtracts one constant from
+every prediction in the band $< 50$. ``Lower bound $\le L$'' is then a point rule with a margin set by
+$\alpha$, so the tuned interval and tuned point policies should cost the same.
+
+\begin{table}[ht]
+\centering\small
+\caption{Cost per engine life, $L = 10$, mean over 5 seeds [95\,\% bootstrap interval over
+engines]. Oracle $= 1$.}\label{tab:rq3}
+\begin{tabular}{llcccc}
+\toprule
+\Cratio & Policy & FD001 & FD002 & FD003 & FD004 \\
+\midrule
+5   & fixed age      & 1.65 [1.58, 1.73] & 1.65 [1.61, 1.70] & 1.78 [1.66, 1.91] & 1.85 [1.74, 1.97] \\
+    & point, untuned & 2.91 & 2.87 & 2.87 & 3.20 \\
+    & point, tuned   & 1.09 [1.05, 1.18] & 1.08 [1.06, 1.11] & 1.07 [1.04, 1.12] & 1.14 [1.10, 1.18] \\
+    & interval 90\,\% & 1.07 [1.05, 1.11] & 1.12 [1.07, 1.19] & 1.08 [1.03, 1.14] & 1.17 [1.12, 1.23] \\
+    & interval, tuned & 1.08 [1.05, 1.15] & 1.09 [1.06, 1.12] & 1.08 [1.04, 1.15] & 1.12 [1.09, 1.15] \\
+\addlinespace
+20  & fixed age      & 2.35 [2.25, 2.46] & 2.36 [2.29, 2.42] & 3.04 [2.84, 3.26] & 2.73 [2.63, 2.83] \\
+    & point, untuned & 10.05 & 9.85 & 9.86 & 11.40 \\
+    & point, tuned   & 1.25 [1.05, 1.65] & 1.16 [1.06, 1.30] & 1.17 [1.04, 1.41] & 1.20 [1.11, 1.36] \\
+    & interval 90\,\% & 1.13 [1.05, 1.30] & 1.45 [1.19, 1.78] & 1.23 [1.03, 1.55] & 1.55 [1.31, 1.84] \\
+    & interval, tuned & 1.21 [1.05, 1.53] & 1.21 [1.08, 1.38] & 1.21 [1.05, 1.49] & 1.21 [1.14, 1.31] \\
+\addlinespace
+100 & fixed age      & 3.41 [3.26, 3.57] & 3.43 [3.34, 3.52] & 5.32 [4.98, 5.70] & 4.39 [4.23, 4.56] \\
+    & point, untuned & 48.2 & 47.1 & 47.2 & 55.1 \\
+    & point, tuned   & 2.09 [1.05, 4.17] & 1.55 [1.06, 2.28] & 1.67 [1.04, 2.91] & 1.56 [1.11, 2.37] \\
+    & interval 90\,\% & 1.47 [1.05, 2.31] & 3.17 [1.83, 4.91] & 2.06 [1.03, 3.70] & 3.61 [2.33, 5.13] \\
+    & interval, tuned & 1.88 [1.05, 3.55] & 1.64 [1.07, 2.46] & 1.88 [1.05, 3.34] & 1.53 [1.16, 2.07] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{figures/cost_curves.png}
+\caption{Cost per engine life against \Cratio, lead time 10 cycles.}\label{fig:cost}
+\end{figure}
+
+\paragraph{Against a fixed age: yes, and the gap grows with \Cratio.}
+\begin{itemize}
+  \item The tuned interval policy saves 0.57--0.73 $C_p$ per life at $C_f/C_p = 5$, and 1.5--3.4 at
+    100. The gap is significant everywhere except FD001 at 100 ($-1.53$ $[-2.48, +0.20]$).
+  \item The tuned point policy does the same.
+  \item A fixed age has to come before most failures, so it wastes 80 to 110 cycles per engine at
+    $C_f/C_p = 5$ (40--44\,\% of an average life) and 145 to 200 at 100 (71--81\,\%). The prediction
+    policies waste 8 to 34 cycles and let 0.3--2.4\,\% of engines fail.
+\end{itemize}
+
+\paragraph{Against the point prediction: it depends on how the prediction is used.}
+\begin{itemize}
+  \item \textbf{Read as is}, the point policy lets 46--54\,\% of engines fail, because the predictions
+    are optimistic near failure (section~\ref{sec:rq1}).
+    \begin{itemize}
+      \item The 90\,\% interval cuts its cost by 1.7--2.0 at $C_f/C_p = 5$ and by 44--52 at 100. All
+        20 differences are significant.
+      \item In this narrow sense the hypothesis holds.
+    \end{itemize}
+  \item \textbf{With a safety margin tuned on past engines}, the point policy costs as little as the
+    tuned interval, as expected, and often slightly less.
+    \begin{itemize}
+      \item The 20 differences at $L = 10$ lie between $-0.21$ and $+0.21$.
+      \item Ten of them exclude zero: nine favour the point policy, and one favours the interval
+        ($-0.02$).
+    \end{itemize}
+\end{itemize}
+
+\paragraph{The per-band interval is not monotone in the prediction.}
+\begin{itemize}
+  \item At $L = 20$, the tuned interval loses to the tuned point policy on FD001/FD003 at every ratio.
+  \item CP-bins calibrates the band 50--100 separately and subtracts 30--48 cycles there at small
+    $\alpha$. The lower bound therefore drops when the prediction crosses 50, and the policy fires too
+    early.
+  \item A decision rule needs a bound that falls with the prediction.
+\end{itemize}
+
+\paragraph{What the interval is worth: a margin chosen without tuning.}
+\begin{itemize}
+  \item \textbf{Where 90\,\% is right.} On FD001/FD003, the 90\,\% interval matches the tuned point
+    policy within the noise, and no run-to-failure engine had to be simulated to choose its margin.
+  \item \textbf{Where it is too small.} On FD002/FD004, its near-failure margin (8 and 13 cycles) is
+    smaller than the tuned one (11--13 and 18--22).
+    \begin{itemize}
+      \item It lets 2.1--2.4\,\% of engines fail, and costs twice as much as the tuned policies at
+        $C_f/C_p = 100$.
+      \item The tuned level there is 95--97\,\%.
+    \end{itemize}
+\end{itemize}
+
+The tuned margins barely depend on the cost ratio: 9 cycles on FD001/FD003 from $C_f/C_p = 5$ to 100.
+Failures fall to almost zero within a few cycles of margin, and a larger margin only wastes life. A
+fixed age, by contrast, has to move from about 130 to about 55 cycles over the same range.
+
+\paragraph{Misses are rarer per engine than per window.} 5.7\,\% of windows fall below the 90\,\%
+lower bound, but only 0.4--2.4\,\% of engines fail with the 90\,\% policy. Only the windows near the
+decision matter, and there the intervals are narrow and cover 96--98\,\% of the time.
+
+%% ---------------------------------------------------------------------------
+\section{From study to service}\label{sec:service}
+
+The served model combines the three answers.
+\begin{itemize}
+  \item \textbf{Model:} gradient boosting with the selected features, fitted on all training engines.
+  \item \textbf{Interval:} CP-bins, calibrated on out-of-fold scores and stored for levels from
+    50\,\% to 99.5\,\%.
+  \item \textbf{Recommendation:} a monotone version of the RQ3 rule.
+    \begin{itemize}
+      \item The decision bound is the prediction minus the near-failure half-width.
+      \item \code{replace} when the bound is at or below the lead time.
+      \item \code{plan} when it will be within a planning horizon if it keeps falling one per cycle.
+        This state was not simulated.
+      \item \code{ok} otherwise.
+    \end{itemize}
+  \item \textbf{Default level:} 90\,\% on FD001/FD003 and 97\,\% on FD002/FD004, from the tuned levels
+    of RQ3.
+  \item \textbf{Drift monitor:} a PSI per sensor against the training fleet, with a threshold learned
+    on normal batches. On FD002/FD004 it reads sensors standardised within each regime.
+    Appendix~\ref{app:drift} measures what its alarm says about the model.
+\end{itemize}
+
+The rebuilt models reproduce the cross-validation RMSE of section~\ref{sec:features} within 0.11
+cycles. They also reproduce the five-seed near-failure margins of RQ3 within 0.25 cycles.
+
+%% ---------------------------------------------------------------------------
+\section{Limitations}\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Simulated data.} Every engine runs to failure and is observed at every cycle. Real
+    fleets have censored lives, missing cycles, inspections and lead times that vary. The RQ3 costs
+    hold for the out-of-fold training engines; the C-MAPSS test engines cannot be costed.
+    Appendix~\ref{app:ncmapss} costs the N-CMAPSS test engines, which run to failure, and the gain over
+    a fixed age is much smaller there.
+  \item \textbf{Cost model.} Costs are linear, $C_f$ includes the replacement, and there is no
+    inspection cost.
+  \item \textbf{Rare failures.} At $C_f/C_p = 100$, the cost rests on a handful of failed engines,
+    hence the wide intervals.
+  \item \textbf{Tuning link.} The tuning engines of RQ3 were predicted by models that had seen the
+    evaluated fold. The tuned and untuned policies share the same predictions, so their comparison is
+    not affected.
+  \item \textbf{Reduced compute budget.} RQ1 ran each model once per subset and seed, without tuning,
+    on a thinned training set. A GPU and the full published setups could narrow the gaps. The CNN
+    beating InceptionTime and gaps of 5--8 cycles make it unlikely that they would close them. Data
+    augmentation does not close them either (appendix~\ref{app:augment}).
+  \item \textbf{Shared test engines.} The five seeds share the test engines; this is handled by the
+    bootstrap, not by the rank tests.
+  \item \textbf{Fault modes.} On FD003, HPC-mode engines are covered 85\,\% of the time and fan-mode
+    engines 96\,\%. The mode is known only at failure, so the interval cannot be calibrated per mode.
+  \item \textbf{Monitoring.} The drift alarm does not tell whether the model has become worse. For
+    single-sensor faults, harm is about as likely after an alarm as without one: 7--17\,\% against
+    6--11\,\% of batches (appendix~\ref{app:drift}).
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Conclusion}\label{sec:conclusion}
+
+\begin{itemize}
+  \item \textbf{A tuned tabular model is a strong baseline.} On C-MAPSS, gradient boosting with a few
+    engine-level features beats four time-series models and a CNN. The rank tests agree, and so does
+    the engine bootstrap except against the CNN on FD003.
+  \item \textbf{Calibrated intervals hold} on all four subsets, including those with six operating
+    conditions, and they are narrow where decisions are made.
+  \item \textbf{The prediction pays only with a margin.} Acting on it halves the cost of a fixed
+    replacement age at moderate failure costs, but only with a safety margin: read as is, the
+    prediction lets half the engines fail.
+  \item \textbf{The interval is that margin, not extra information.} A margin tuned on past engines
+    does as well. The interval's contribution is a margin set by a level instead of by tuning.
+    \begin{itemize}
+      \item The usual 90\,\% level is a convention, not a cost-optimal choice.
+      \item A decision rule should use a bound that is monotone in the prediction.
+    \end{itemize}
+\end{itemize}
+
+Reporting decisions next to RMSE, with intervals over engines, changes what counts as a better
+model.
+
+%% ---------------------------------------------------------------------------
+\begin{thebibliography}{99}\setlength{\itemsep}{2pt}\small
+
+\bibitem[Arias~Chao et~al.(2021)]{ariaschao2021}
+M.~Arias Chao, C.~Kulkarni, K.~Goebel, O.~Fink.
+\newblock Aircraft engine run-to-failure dataset under real flight conditions for prognostics and
+diagnostics.
+\newblock \emph{Data}, 6(1):5, 2021.
+
+\bibitem[Barber et~al.(2021)]{barber2021}
+R.~F. Barber, E.~J. Cand\`es, A.~Ramdas, R.~J. Tibshirani.
+\newblock Predictive inference with the jackknife+.
+\newblock \emph{Annals of Statistics}, 49(1):486--507, 2021.
+
+\bibitem[Dem\v{s}ar(2006)]{demsar2006}
+J.~Dem\v{s}ar.
+\newblock Statistical comparisons of classifiers over multiple data sets.
+\newblock \emph{Journal of Machine Learning Research}, 7:1--30, 2006.
+
+\bibitem[Dempster et~al.(2021)]{dempster2021}
+A.~Dempster, D.~F. Schmidt, G.~I. Webb.
+\newblock MiniRocket: a very fast (almost) deterministic transform for time series classification.
+\newblock In \emph{Proc.\ KDD}, 2021.
+
+\bibitem[Ismail~Fawaz et~al.(2020)]{ismailfawaz2020}
+H.~Ismail Fawaz et~al.
+\newblock InceptionTime: finding AlexNet for time series classification.
+\newblock \emph{Data Mining and Knowledge Discovery}, 34:1936--1962, 2020.
+
+\bibitem[Li et~al.(2018)]{li2018}
+X.~Li, Q.~Ding, J.-Q. Sun.
+\newblock Remaining useful life estimation in prognostics using deep convolution neural networks.
+\newblock \emph{Reliability Engineering \& System Safety}, 172:1--11, 2018.
+
+\bibitem[Middlehurst et~al.(2021)]{middlehurst2021}
+M.~Middlehurst, J.~Large, M.~Flynn, J.~Lines, A.~Bostrom, A.~Bagnall.
+\newblock HIVE-COTE 2.0: a new meta ensemble for time series classification.
+\newblock \emph{Machine Learning}, 110:3211--3243, 2021.
+
+\bibitem[Romano et~al.(2019)]{romano2019}
+Y.~Romano, E.~Patterson, E.~Cand\`es.
+\newblock Conformalized quantile regression.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2019.
+
+\bibitem[Saxena et~al.(2008)]{saxena2008}
+A.~Saxena, K.~Goebel, D.~Simon, N.~Eklund.
+\newblock Damage propagation modeling for aircraft engine run-to-failure simulation.
+\newblock In \emph{Proc.\ International Conference on Prognostics and Health Management (PHM)}, 2008.
+
+\bibitem[Zhang et~al.(2018)]{zhang2018}
+H.~Zhang, M.~Cisse, Y.~N. Dauphin, D.~Lopez-Paz.
+\newblock mixup: beyond empirical risk minimization.
+\newblock In \emph{Proc.\ ICLR}, 2018.
+
+\end{thebibliography}
+
+%% ===========================================================================
+\appendix
+
+\section{Does data augmentation help? (RQ4)}\label{app:augment}
+
+The CNN of section~\ref{sec:rq1} sees one training window in three and trails gradient boosting on
+the same window statistics by 0.7 to 1.9 cycles. Too little data is a natural suspect. We tested three augmentations of the
+standardised windows. Their sizes were measured on the training engines of each split and fixed
+before any run:
+\begin{itemize}
+  \item \textbf{jitter:} white noise with half the cycle-to-cycle noise of each sensor;
+  \item \textbf{offset:} one shift per window and sensor, with half the spread of the healthy level
+    between engines. It imitates a new engine: when new, engines already differ, and 56--63\,\% of the
+    healthy-phase variance of a sensor lies between engines (FD001/FD003; the reason for the
+    \emph{baseline} feature of section~\ref{sec:features});
+  \item \textbf{mixup} \citep{zhang2018}: a convex combination of two windows and of their targets,
+    $\lambda \sim \mathrm{Beta}(0.2, 0.2)$.
+\end{itemize}
+The CNN receives fresh augmentations at every epoch; early stopping uses clean validation windows.
+Gradient boosting (plain window statistics, the same information as the CNN) receives its training windows
+plus two augmented copies. The split, seeds and thinning are those of section~\ref{sec:rq1}. Without
+augmentation, the runs reproduce section~\ref{sec:rq1} to within $5 \cdot 10^{-5}$ cycles.
+
+\begin{table}[ht]
+\centering\small
+\caption{Change in test RMSE (cycles), augmented minus none, median over 20 blocks
+(subset $\times$ seed), with blocks better / worse and the Wilcoxon $p$-value, Holm-corrected over the
+six comparisons.}\label{tab:augment}
+\begin{tabular}{lccc}
+\toprule
+ & jitter & offset & mixup \\
+\midrule
+CNN               & $-0.04$ (11 / 9, $p = 1$) & $\mathbf{-0.34}$ \textbf{(15 / 5, $\boldsymbol{p = 0.0499}$)} & $+0.22$ (8 / 12, $p = 1$) \\
+Gradient boosting & $+0.21$ (8 / 12, $p = 1$) & $-0.10$ (13 / 7, $p = 0.71$) & $+0.01$ (9 / 11, $p = 1$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Only \code{offset} helps the CNN, and barely.} It passes the decision rule fixed in
+    advance: significant on test after Holm, and lower on validation ($-0.14$ cycles, not
+    significant). Against the truth capped at 125 the evidence is clearer ($-0.39$ cycles, 16 / 4
+    blocks, $p = 0.002$).
+    \begin{itemize}
+      \item Most of the gain is on FD004: $-1.17$ cycles $[-1.62, -0.70]$, bootstrap over engines and
+        seeds. There, the error close to failure (true RUL $\le 30$) drops from 11.2 to 8.7 cycles and
+        the optimistic bias from 9.1 to 6.8.
+      \item On the three other subsets the intervals include zero.
+      \item With \code{offset}, the CNN still trails gradient boosting on every subset, by 0.6 to 1.5
+        cycles.
+    \end{itemize}
+  \item \textbf{Generic augmentations do not help.} \code{jitter} changes nothing overall ($p = 1$);
+    per subset its largest effect is $-0.28$ cycles on FD004. \code{mixup}
+    raises the CNN's validation error close to failure by 0.71 cycles ($p = 0.02$).
+  \item \textbf{Gradient boosting gains nothing on test.} \code{offset} and \code{mixup} lower its
+    validation error by 0.23 and 0.14 cycles (significant), too little to show on 100 to 259 test
+    engines. Three times more real windows did not help it either (section~\ref{sec:rq1}), so its error
+    is not limited by the amount of data.
+  \item \textbf{\code{mixup} is unsafe near failure.} Blending a window close to failure with a
+    healthy one produces a target in between, so predictions close to failure move up. Among test
+    engines with fewer than 30 cycles left, gradient boosting with \code{mixup} is late on 5 points
+    more of them (worse in 15 blocks, better in 3, $p = 0.03$); with \code{offset}, on 5 points fewer
+    (better in 14, $p = 0.04$).
+\end{itemize}
+
+In short, the useful augmentation encodes a measured property of the fleet, and even it does not
+change the ranking of section~\ref{sec:rq1}. The study tests one strength per augmentation and one
+deep model.
+
+%% ---------------------------------------------------------------------------
+\section{Does a drift alarm announce a worse model? (RQ5)}\label{app:drift}
+
+A drift monitor compares incoming data with the training fleet. The question that matters in
+service is different: has the model become worse? We simulated shifts of the incoming engines and
+measured both the alarm and the model's error and coverage on the same batches.
+
+\paragraph{Set-up.}
+\begin{itemize}
+  \item \textbf{Folds.} Training engines only. Per subset and seed (0--4), 5 folds by engine. The
+    served model, its CP-bins interval (default level) and the monitor are built on 4 folds. The
+    interval is calibrated on the out-of-fold scores of the other folds' models.
+  \item \textbf{Monitor.} Per sensor, the PSI against a reference fleet (55\,\% of the engines),
+    divided by that sensor's 95th percentile on normal batches. It raises an alarm when the largest
+    normalised value exceeds a threshold set on batches of 5 normal engines. On FD002/FD004 it reads
+    sensors standardised within each operating regime.
+  \item \textbf{Scenarios} for the held-out fold:
+    \begin{itemize}
+      \item the engines as they are;
+      \item each engine cut at a random share of its life, $U(0.35, 1)$, which matches the test fleets;
+      \item one sensor shifted by $+0.5$, $+1$ or $+2$ standard deviations, or made three times
+        noisier, every sensor in turn;
+      \item the training engines of the other fault mode (FD001 $\leftrightarrow$ FD003, FD002
+        $\leftrightarrow$ FD004).
+    \end{itemize}
+  \item \textbf{Harm.} Each scenario is scored on 200 batches of 5 engines per fold, 5,000 per subset.
+    A batch is \emph{harmed} if its RMSE (windows with true RUL $\le 150$) exceeds the 97.5th
+    percentile of the fold's normal batches, or its coverage falls below their 2.5th percentile.
+  \item Hypotheses and thresholds were fixed before any batch was scored.
+\end{itemize}
+
+\begin{table}[ht]
+\centering\small
+\caption{Share of batches with an alarm / share harmed.}\label{tab:drift}
+\begin{tabular}{lcccc}
+\toprule
+ & FD001 & FD002 & FD003 & FD004 \\
+\midrule
+Normal engines & 1.4 / 3.4\,\% & 1.2 / 3.7\,\% & 2.9 / 3.4\,\% & 1.4 / 3.3\,\% \\
+Engines cut early in life & 30 / 26\,\% & 50 / 18\,\% & 21 / 22\,\% & 30 / 16\,\% \\
+Other fault mode & 94 / 76\,\% & 91 / 79\,\% & 24 / 31\,\% & 9 / 7\,\% \\
+Sensor faults: harmed after an alarm / without & 13 / 11\,\% & 9 / 11\,\% & 17 / 10\,\% & 7 / 6\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{H5a, young engines raise alarms without harm: rejected on every subset.}
+    \begin{itemize}
+      \item Cut engines raise alarms in 21--50\,\% of the batches. Their RMSE is also 11--15\,\% higher,
+        near the cap of 125 where the target bends.
+      \item Coverage changes by less than 1 point: the per-band calibration absorbs the larger error.
+    \end{itemize}
+  \item \textbf{H5b, faults harm without an alarm: holds on FD001 and FD003.}
+    \begin{itemize}
+      \item A three times noisier \code{s\_9} (FD001) harms 59\,\% of the batches and raises an alarm
+        in 16\,\%.
+      \item A three times noisier \code{s\_12} (FD003) harms 69\,\% and raises an alarm in 5\,\%.
+      \item \code{s\_14} on FD002 (44\,\% harmed, 1\,\% alarms) narrowly misses the 50\,\% bar.
+      \item The per-sensor scaling of the PSI is the cause. Sensors that differ a lot between normal
+        batches get a large divisor, and the monitor becomes nearly blind to them. The model, on the
+        other hand, uses their window spread.
+    \end{itemize}
+  \item \textbf{H5c, the alarm does not rank sensors by harm: holds on FD002--FD004.} For $+1$ std
+    offsets, Spearman's $\rho$ is 0.24, 0.49 and $-0.43$ there. It fails narrowly on FD001 (0.53).
+  \item \textbf{Many alarms are harmless.}
+    \begin{itemize}
+      \item 5 to 36 of the 60--64 fault scenarios per subset raise an alarm in at least 90\,\% of the
+        batches while harming at most 10\,\%.
+      \item Pooled over the faults, a batch is harmed in 7--17\,\% of the cases after an alarm and in
+        6--11\,\% without one.
+    \end{itemize}
+  \item \textbf{A whole fleet change is the case the monitor handles.} A model that never saw the
+    second fault mode is harmed on 76--79\,\% of the batches, and the alarm fires on 91--94\,\% of them.
+  \item \textbf{Direction of the harm.} Where single-sensor faults do harm, the model mostly predicts
+    less life than is left, which leads to early replacement rather than in-service failure.
+\end{itemize}
+
+On FD002/FD004 the standardised monitor raises false alarms on 1.2\,\% and 1.4\,\% of normal batches,
+under the 3\,\% fixed in advance, so the API serves it there too.
+
+\paragraph{Reading.} A data-drift monitor answers ``does this batch look like the training fleet?''.
+That coincides with ``is the model still accurate?'' only when the whole fleet changes. For single
+sensors, the monitor weighs them by their normal variability and the model by its reliance on them.
+
+A check weighted by the model's sensitivity to each sensor is the natural next step. Its threshold
+would have to be learned on normal batches, as here. The study is limited to simulated, positive,
+single-sensor faults and to batches of 5 engines.
+
+%% ---------------------------------------------------------------------------
+\section{Do the answers hold on N-CMAPSS? (RQ6)}\label{app:ncmapss}
+
+N-CMAPSS \citep{ariaschao2021} simulates whole flights under real flight profiles. Lives are counted
+in flights, the operating conditions change all the time, and the test engines run to failure. That
+last point allows what C-MAPSS did not: costing the policies on held-out engines.
+
+\paragraph{Set-up.}
+\begin{itemize}
+  \item \textbf{Data.} 9 data sets (DS01--DS08c): 60 development and 39 test engines, lives of
+    48--100 flights. The data sets are pooled into one fleet. DS08d is left out because the published
+    file is truncated.
+  \item \textbf{Rows.} Each sensor is regressed on degree-3 polynomial terms of altitude, Mach,
+    throttle angle and inlet temperature. The fit uses the healthy flights of the fitting engines and
+    is repeated inside every fold. A flight becomes one row: the mean residual of each of its 14
+    sensors. The pipeline, models, interval and policies of sections~\ref{sec:features}--\ref{sec:rq3}
+    then run unchanged.
+  \item \textbf{Constants.} The time constants are those of C-MAPSS scaled by the ratio of median
+    lives ($74.5 / 207 = 0.36$): window 11 flights, lead time 4, interval bands at predicted RUL 18 and
+    36. There is no RUL cap, and GB+features uses FD002's feature selection.
+  \item \textbf{Runs.}
+    \begin{itemize}
+      \item RQ1: per seed (0--4), an 80 / 20 split of the development engines; every model predicts
+        every test window.
+      \item RQ2 and RQ3: 5-fold out-of-fold predictions of GB+features calibrate the interval and tune
+        the policies. A model fitted on all development engines is then scored on the test engines.
+    \end{itemize}
+  \item Hypotheses and thresholds were fixed before any model was scored.
+\end{itemize}
+
+\begin{table}[ht]
+\centering\small
+\caption{Test results, five seeds; differences with 95\,\% bootstrap intervals over test
+engines.}\label{tab:ncmapss}
+\begin{tabular}{lll}
+\toprule
+ & C-MAPSS & N-CMAPSS \\
+\midrule
+GB+features, test RMSE & 13.4--26.4 cycles (raw truth) & 6.93 flights \\
+Runner-up, minus GB+features & GB, window statistics only & DrCIF, $+0.76$ $[-0.26, +1.82]$ \\
+Mean rank of GB+features (blocks) & 1.12 (20) & 1.78 (45) \\
+90\,\% interval: test coverage & 94--95\,\% & 95.5\,\% [93.3, 97.4] \\
+Width / reference width & 0.28--0.35 & 0.36 \\
+Untuned point policy: engines failed & 46--54\,\% & 46\,\% \\
+Tuned interval $-$ fixed age, $C_f/C_p = 20$ & $-1.1$ to $-1.8$ & $-0.53$ $[-0.65, -0.40]$ \\
+Tuned point $-$ fixed age, $C_f/C_p = 20$ & $-1.1$ to $-1.9$ & $-0.01$ $[-0.74, +1.74]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{H6a, GB+features beats every other model: rejected, narrowly.}
+    \begin{itemize}
+      \item GB+features has the lowest RMSE and the best mean rank. Wilcoxon--Holm and the bootstrap
+        separate it from GB ($+0.98$), the CNN, InceptionTime and MiniRocket ($+3.2$ to $+5.0$).
+      \item DrCIF is not separated: it wins 15 of 45 blocks, Holm $p = 0.13$. It was last but one on
+        C-MAPSS. Its interval statistics over sub-windows resemble the window features of
+        section~\ref{sec:features}, a likely but untested reason.
+    \end{itemize}
+  \item \textbf{H6b, the interval covers at least 87\,\% and is at most half the reference width:
+    holds.}
+    \begin{itemize}
+      \item Coverage is 95.5\,\% for a nominal 90\,\%. It overshoots as on C-MAPSS; out of fold it is
+        89.6\,\%.
+      \item Near failure the interval is 6.7 flights wide.
+    \end{itemize}
+  \item \textbf{H6c, the RQ3 conclusions carry over: rejected.}
+    \begin{itemize}
+      \item Two of its four conditions hold. Read as is, the prediction lets 46\,\% of the engines
+        fail. The 90\,\% interval costs 1.6 $C_p$ less at $C_f/C_p = 5$ and 40 $C_p$ less at 100.
+      \item Fixed age is much harder to beat. The tuned interval beats it only from $C_f/C_p = 20$
+        ($-0.53$ to $-1.24$). The tuned point policy never does with confidence.
+      \item Lives vary less than on C-MAPSS (coefficient of variation 0.17 against 0.22--0.35), and the
+        model's error is larger relative to a life.
+      \item The tuned interval and the tuned point policy differ by up to 3.2 $C_p$ at $C_f/C_p = 100$,
+        with every interval including zero.
+    \end{itemize}
+  \item \textbf{One engine separates interval and point.}
+    \begin{itemize}
+      \item From 12 flights before failure onwards, the prediction for engine 812 (DS08a) stays at
+        24.1 flights. The tuned point threshold is $4 + 20 = 24$ flights, so the point policy never
+        fires and the engine fails in every seed.
+      \item At $\alpha = 0.01$ the interval subtracts 23--31 flights in that prediction band, so it
+        fires in time. The price is 5 more flights wasted per engine.
+      \item The section~\ref{sec:rq3} reading stands: the interval acts as a wider margin, not as extra
+        information.
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Reading.} The ranking of models and the calibration of the interval carry over to a data
+set with continuously changing conditions, after a simple per-flight reduction. The value of acting on
+predictions does not carry over automatically. It depends on how much lives vary and on how precise
+the prediction is relative to a life. With regular lives, a fixed age is a strong policy, and a test
+fleet of 39 engines cannot separate the alternatives except at high failure costs. The study uses
+flight means only, not the 0.1\,Hz series within a flight. It compares our models with each other, not
+with published N-CMAPSS results.
+
+\end{document}
