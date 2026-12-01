@@ -7,6 +7,12 @@ Usage:
     python -m rul.train --subset FD001
 """
 
+# The docstring above is the --help text, so notes live in comments. This is the
+# first version of the project (FD001/FD003, one operating condition): global
+# standardisation (rul.data.Preprocessor), the v1.0 summary features, one 80/20
+# split by engine, runs logged to MLflow. Its JSON report feeds the CI quality
+# gate (scripts/quality_gate.py) and scripts/seed_study.py repeats it over seeds.
+
 from __future__ import annotations
 
 import argparse
@@ -33,6 +39,8 @@ from rul.models import make_baseline, predict_cnn, train_cnn, window_features
 
 def evaluate(y_true, y_pred, cap: float = DEFAULT_RUL_CAP) -> dict:
     """Error metrics in cycles. `rmse` uses the raw true RUL, `rmse_capped` the clipped one."""
+    # nasa_score_mean divides the summed score by the number of engines, so subsets of
+    # different sizes can be compared.
     return {"rmse": rmse(y_true, y_pred), "rmse_capped": rmse_capped(y_true, y_pred, cap),
             "mae": mae(y_true, y_pred), "nasa_score": nasa_score(y_true, y_pred),
             "nasa_score_mean": nasa_score(y_true, y_pred) / len(y_true),
@@ -41,6 +49,12 @@ def evaluate(y_true, y_pred, cap: float = DEFAULT_RUL_CAP) -> dict:
 
 def run(subset: str, data_dir: Path, out_dir: Path, window: int, cap: int,
         epochs: int, seed: int) -> dict:
+    """Train gradient boosting and the 1D CNN on one subset, evaluate both, write the reports.
+
+    `window` and `cap` are in cycles; `seed` fixes the validation split and the models.
+    Writes reports/metrics_<subset>.json and reports/predictions_<subset>.csv under
+    `out_dir` and returns the metrics dict. Test predictions are clipped to [0, cap].
+    """
     train_df, test_df, test_rul = load_subset(data_dir, subset)
     train_df = add_train_rul(train_df, cap=cap)
 
@@ -58,6 +72,7 @@ def run(subset: str, data_dir: Path, out_dir: Path, window: int, cap: int,
 
     X, y, units = make_train_windows(train_df, feats, window)
     X_test, _ = make_last_windows(test_df, feats, window)
+    # Windows are assigned to train/validation through their engine id.
     is_tr = np.isin(units, list(fit_units))
     X_tr, y_tr, X_val, y_val = X[is_tr], y[is_tr], X[~is_tr], y[~is_tr]
 
@@ -117,6 +132,7 @@ def run(subset: str, data_dir: Path, out_dir: Path, window: int, cap: int,
 
 
 def main() -> None:
+    """Command-line entry point (see the module docstring for usage)."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--subset", default="FD001")
     p.add_argument("--data-dir", type=Path, default=Path("data/raw"))

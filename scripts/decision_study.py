@@ -47,6 +47,7 @@ LEADS = [10, 20]                                   # the first is the primary se
 RATIOS = [5, 7, 10, 14, 20, 30, 50, 70, 100]       # C_f / C_p
 REPORT_RATIOS = [5, 10, 20, 50, 100]
 MARGINS = np.arange(0, 81)                          # point policy: fire when prediction <= lead + m
+# Interval policy: fire when the 1 - alpha CP-bins lower bound <= lead; tuned over this grid.
 ALPHAS = np.array([0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.07, 0.05, 0.03, 0.02, 0.01, 0.005])
 UNTUNED_ALPHA = 0.1                                 # the Phase 4 interval
 POLICIES = ["oracle", "age", "point", "point-tuned", "interval", "interval-tuned"]
@@ -56,6 +57,11 @@ COMPARISONS = [("interval-tuned", "point-tuned"), ("interval", "point"),
 
 # ---------------------------------------------------------------- out-of-fold predictions
 def fit_oof(train: pd.DataFrame, subset: str, seed: int) -> pd.DataFrame:
+    """Out-of-fold prediction for every window of every training engine (served recipe, 5 folds).
+
+    Returns one row per window: seed, fold, unit, cycle, uncapped true rul, pred clipped to
+    [0, cap]. Sorted by unit then cycle, the order `rul.policy.first_crossing` requires.
+    """
     cfg = SELECTED[subset]
     parts = []
     for k, held in enumerate(engine_folds(train.unit.unique(), N_FOLDS, seed)):
@@ -70,10 +76,12 @@ def fit_oof(train: pd.DataFrame, subset: str, seed: int) -> pd.DataFrame:
 
 
 def oof_path(out_dir: Path, subset: str, seed: int) -> Path:
+    """File of the saved out-of-fold predictions of one subset and seed."""
     return out_dir / f"oof_{subset}_seed{seed}.csv.gz"
 
 
 def fit_all(a) -> None:
+    """Compute and save the out-of-fold predictions that are missing (the slow, resumable part)."""
     a.out_dir.mkdir(parents=True, exist_ok=True)
     for seed in a.seeds:
         for subset in a.subsets:
@@ -92,12 +100,19 @@ class Fold:
     """Windows of one fold, and the decision cycles of every interval level and point margin."""
 
     def __init__(self, df: pd.DataFrame, k: int, cal_folds: list[int], cap: int, lead: int):
+        """Fold `k` of `df` (one seed's out-of-fold predictions), calibrated on `cal_folds` only.
+
+        Cross-conformal: the scores come from other folds' windows, so an engine never
+        calibrates its own interval. Decision cycles are computed for every alpha and
+        margin at once; tuning then only picks a row.
+        """
         own, cal = df[df.fold == k], df[df.fold.isin(cal_folds) & (df.rul <= MAX_EVAL_RUL)]
         cal_score = np.abs(np.minimum(cal.rul.to_numpy(), cap) - cal.pred.to_numpy())
         unit, cycle, pred = own.unit.to_numpy(), own.cycle.to_numpy(), own.pred.to_numpy()
         self.q = cp_bins_halfwidth(pred, cal.pred.to_numpy(), cal_score, ALPHAS)       # (A, n)
         lower = np.clip(pred - self.q, 0, cap)
         self.units = np.unique(unit)
+        # Failure cycle of each engine: any window's cycle plus its true RUL gives the same value.
         self.life = (own.cycle + own.rul).groupby(own.unit).first().to_numpy(float)
         self.fire_interval = first_crossing(unit, cycle, lower, [lead])[:, 0, :]        # (A, E)
         self.fire_point = first_crossing(unit, cycle, pred, lead + MARGINS)[0]           # (M, E)
@@ -114,6 +129,7 @@ def simulate_seed(df: pd.DataFrame, cap: int, lead: int) -> dict:
     used = {p: np.zeros((R, E)) for p in POLICIES}
     life = np.zeros(E)
     params = {"margin": [], "alpha": [], "age": []}
+    # Row of the untuned 90 % interval in the ALPHAS grid.
     a0 = int(np.flatnonzero(np.isclose(ALPHAS, UNTUNED_ALPHA))[0])
     cover = {"n": 0, "inside": 0, "below": 0, "q_near": []}
 
@@ -133,15 +149,19 @@ def simulate_seed(df: pd.DataFrame, cap: int, lead: int) -> dict:
         cover["q_near"].append(float(f.q[a0][f.pred < 50].mean()))
 
         # tuning engines: the other folds, their intervals calibrated without fold k
+        # (nested: fold k's engines influence neither the tuned alpha / margin / age nor
+        # the intervals used to tune them, so the evaluation on fold k is out of sample)
         tune = [Fold(df, k2, [g for g in others if g != k2], cap, lead) for k2 in others]
         t_life = np.concatenate([t.life for t in tune])
         int_out = outcomes(np.concatenate([t.fire_interval for t in tune], axis=1), t_life, lead)
         pt_out = outcomes(np.concatenate([t.fire_point for t in tune], axis=1), t_life, lead)
 
         def put(policy, r, out, idx=idx):
+            """Store the (failed, used) outcome of fold k's engines for one policy and cost ratio."""
             failed[policy][r, idx], used[policy][r, idx] = out
 
         for r, ratio in enumerate(RATIOS):
+            # Each policy parameter minimises the cost rate on the tuning engines, per cost ratio.
             a_best = int(np.argmin(normalised_cost(*int_out, t_life, ratio)))
             m_best = int(np.argmin(normalised_cost(*pt_out, t_life, ratio)))
             age = weibull_optimal_age(t_life, ratio)
@@ -159,7 +179,12 @@ def simulate_seed(df: pd.DataFrame, cap: int, lead: int) -> dict:
 
 # ---------------------------------------------------------------- statistics and report
 def _costs(failed, used, life, w):
-    """Cost of each bootstrap weight row; failed/used (S, R, E), w (B, E) -> (B, R)."""
+    """Cost of each bootstrap weight row; failed/used (S, R, E), w (B, E) -> (B, R).
+
+    Same formula as `rul.policy.normalised_cost`, with engine weights: a bootstrap
+    resample is a vector of how many times each engine was drawn, so every
+    resample is a matrix product instead of a loop. Seeds (S) are pooled.
+    """
     ratios = np.asarray(RATIOS, float)[None, :, None]
     cost_e = np.where(failed, ratios, 1.0).sum(axis=0)                  # (R, E)
     used_e = used.sum(axis=0)
@@ -167,9 +192,15 @@ def _costs(failed, used, life, w):
 
 
 def summarise(sims: list[dict], n_boot: int, seed: int = 0) -> tuple[pd.DataFrame, dict]:
+    """Cost per policy and ratio with engine-bootstrap 95 % intervals, paired comparisons, tuned values.
+
+    `sims` holds one `simulate_seed` result per seed, all on the same engines. The same
+    bootstrap weights serve every policy, so the differences in COMPARISONS are paired.
+    """
     life = sims[0]["life"]
     E = len(life)
     rng = np.random.default_rng(seed)
+    # (n_boot, E) draw counts per engine; a row of ones is the original sample.
     w = np.stack([np.bincount(rng.integers(0, E, E), minlength=E) for _ in range(n_boot)]).astype(float)
     ones = np.ones((1, E))
     stack = {p: (np.stack([s["failed"][p] for s in sims]), np.stack([s["used"][p] for s in sims]))
@@ -203,6 +234,7 @@ def summarise(sims: list[dict], n_boot: int, seed: int = 0) -> tuple[pd.DataFram
 
 
 def report(a) -> None:
+    """Simulate every policy from the saved predictions; write costs.csv, summary.json, cost_curves.png."""
     import matplotlib.pyplot as plt
 
     tables, summary = [], {"leads": LEADS, "ratios": RATIOS, "alphas": ALPHAS.tolist(),
@@ -269,6 +301,7 @@ def report(a) -> None:
 
 
 def main() -> None:
+    """Fit the missing out-of-fold predictions, then simulate and report (paper section 6)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=SUBSETS)
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])

@@ -44,6 +44,7 @@ EFFECT_METRICS = ("test_rmse", "test_rmse_capped", "test_late_share_30", "val_rm
 
 
 def main() -> None:
+    """Run the missing (subset, seed, model, augmentation) runs, then write the report (paper appendix A)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=SUBSETS)
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
@@ -65,8 +66,10 @@ def main() -> None:
 
 
 def run_all(a) -> None:
+    """Fit and score every requested run not yet recorded; one JSONL file per model."""
     for seed in a.seeds:                    # seed outermost: every finished seed adds complete blocks
         for subset in a.subsets:
+            # Re-read from disk: another process may be running the other model in parallel.
             todo = [(m, k) for m in a.models for k in a.augmentations
                     if (subset, seed, m, k) not in done_runs(a.out_dir, m)]
             if not todo:
@@ -74,7 +77,9 @@ def run_all(a) -> None:
             train = read_split(a.data_dir / f"train_{subset}.txt")
             test = read_split(a.data_dir / f"test_{subset}.txt")
             test_rul = read_rul(a.data_dir / f"RUL_{subset}.txt")
+            # Same split as Phase 3 for this (subset, seed), so "none" reproduces the benchmark runs.
             split = make_split(train, test, subset, seed)
+            # Noise levels from the unthinned training windows of this split only (no validation/test).
             variation = measure_variation(split.train["all"])
             for model, kind in todo:
                 res = run_model(model, split, test_rul, seed, fit=fitter(model, kind, variation))
@@ -89,11 +94,13 @@ def run_all(a) -> None:
 
 
 def read_runs(out_dir: Path) -> list[dict]:
+    """All recorded runs of every model."""
     return [json.loads(line) for path in sorted(out_dir.glob("runs_*.jsonl"))
             for line in path.read_text().splitlines() if line.strip()]
 
 
 def done_runs(out_dir: Path, model: str) -> set[tuple]:
+    """Keys (subset, seed, model, augmentation) already recorded for one model."""
     path = out_dir / f"runs_{model}.jsonl"
     if not path.exists():
         return set()
@@ -102,6 +109,7 @@ def done_runs(out_dir: Path, model: str) -> set[tuple]:
 
 
 def report(out_dir: Path, data_dir: Path, benchmark_dir: Path) -> None:
+    """Write runs.csv, test_predictions.csv, summary.json and effect.png from the recorded runs."""
     runs = read_runs(out_dir)
     if not runs:
         print("no runs yet")
@@ -133,7 +141,9 @@ def report(out_dir: Path, data_dir: Path, benchmark_dir: Path) -> None:
         rows = []
         for model, g in flat.groupby("model"):
             table = g.pivot_table(index=["subset", "seed"], columns="augmentation", values=metric)
+            # AUGMENTATIONS[1:] skips "none", the reference of every comparison.
             for kind in [k for k in AUGMENTATIONS[1:] if k in table]:
+                # Paired per block: same subset, seed and split, only the augmentation differs.
                 d = (table[kind] - table["none"]).dropna()
                 if len(d) < 2:
                     continue
@@ -168,6 +178,7 @@ def report(out_dir: Path, data_dir: Path, benchmark_dir: Path) -> None:
 
 
 def settings() -> dict:
+    """The fixed augmentation constants, recorded in the summary next to the results."""
     from rul import augment
     return {"jitter_scale": augment.JITTER_SCALE, "offset_scale": augment.OFFSET_SCALE,
             "mixup_alpha": augment.MIXUP_ALPHA, "gb_copies": augment.GB_COPIES}
@@ -195,12 +206,14 @@ def phase3_check(flat: pd.DataFrame, benchmark_dir: Path) -> dict:
         if len(m):
             out[model] = {"n_runs": len(m),
                           "max_abs_diff_test_rmse": float((m.test_rmse - m.test_rmse_phase3).abs().max())}
+    # What as many real windows give (see rul.augment): the yardstick for the GB augmentations.
     all_windows = ref[ref.model == "GB-all-windows"].groupby("subset").test_rmse.mean()
     out["GB-all-windows_test_rmse"] = {s: float(v) for s, v in all_windows.items()}
     return out
 
 
 def plot_effect(summary: dict, path: Path) -> None:
+    """One panel per model: change in test RMSE vs none per subset and augmentation, with 95 % intervals."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -216,6 +229,7 @@ def plot_effect(summary: dict, path: Path) -> None:
                 d = vs[subset].get(model, {}).get(kind)
                 if d is None:
                     continue
+                # Dodge: the augmentations of one subset sit side by side around its tick.
                 x = i + (j - (len(kinds) - 1) / 2) * 0.22
                 ax.errorbar(x, d["diff"], yerr=[[d["diff"] - d["ci_low"]], [d["ci_high"] - d["diff"]]],
                             fmt="o", color=f"C{j}", capsize=3, label=kind if i == 0 else None)
@@ -232,6 +246,7 @@ def plot_effect(summary: dict, path: Path) -> None:
 
 
 def print_summary(summary: dict) -> None:
+    """Console tables: per subset and run type, then the Holm-corrected block tests on test RMSE."""
     for subset, models in summary["per_subset"].items():
         print(f"\n{subset}   test RMSE (mean ± std) | val RMSE | fit s | change vs none [95 % CI]")
         for model, kinds in models.items():

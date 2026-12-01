@@ -59,7 +59,11 @@ SCALE = NCMAPSS_MEDIAN_LIFE / CMAPSS_MEDIAN_LIFE
 
 
 def scaled(cycles: float) -> int:
-    """A C-MAPSS time constant, in N-CMAPSS flights."""
+    """A C-MAPSS time constant, in N-CMAPSS flights (rounded, at least 1).
+
+    N-CMAPSS lives are about 2.8 times shorter in flights than C-MAPSS lives in cycles,
+    so e.g. the 30-cycle window becomes 11 flights and the 10-cycle lead time 4 flights.
+    """
     return max(1, int(round(cycles * SCALE)))
 
 
@@ -82,7 +86,7 @@ RATIOS = [5, 10, 20, 50, 100]
 POLICIES = ["oracle", "age", "point", "point-tuned", "interval", "interval-tuned"]
 COMPARISONS = [("interval-tuned", "point-tuned"), ("interval", "point"),
                ("interval-tuned", "age"), ("point-tuned", "age")]
-# hypotheses (docs/PROJECT.md, "RQ6 protocol")
+# hypotheses (docs/PROJECT.md, "RQ6 protocol"); see `hypotheses` for how each is decided
 MIN_COVERAGE = 0.87
 MAX_WIDTH_SHARE = 0.5
 MIN_UNTUNED_FAILURES = 0.25
@@ -91,6 +95,8 @@ TUNED_TIE = 0.25
 
 # ---------------------------------------------------------------- data
 def load_stats(data_dir: Path) -> FlightStats:
+    """Per-flight statistics of all data sets, computed once from the Parquet files and cached."""
+    # The cache is not invalidated automatically: delete flights.npz after re-downloading.
     cache = data_dir / "flights.npz"
     if cache.exists():
         return FlightStats.load(cache)
@@ -103,6 +109,7 @@ def load_stats(data_dir: Path) -> FlightStats:
 
 
 def units_of(stats: FlightStats, split: str) -> np.ndarray:
+    """Sorted global engine ids of the "dev" or "test" split."""
     return np.sort(stats.flights.loc[stats.flights.split == split, "unit"].unique())
 
 
@@ -113,16 +120,22 @@ def frame(stats: FlightStats, fit_units) -> pd.DataFrame:
 
 
 def windows_table(ws, pred, **cols) -> pd.DataFrame:
+    """One row per window (unit, cycle, true RUL, prediction clipped to [0, CAP]) plus constant `cols`."""
     return pd.DataFrame({**cols, "unit": ws.unit, "cycle": ws.cycle, "rul": ws.rul,
                          "pred": np.round(np.clip(pred, 0, CAP), 3)})
 
 
 # ---------------------------------------------------------------- runs
 def benchmark_seed(stats: FlightStats, seed: int, models: list[str], log=print) -> tuple[pd.DataFrame, dict]:
+    """RQ1 on N-CMAPSS for one seed: every model's prediction for every test window, and fit times.
+
+    Builds a `rul.benchmark.Split` by hand so the Phase 3 model functions run unchanged.
+    """
     dev, test = units_of(stats, "dev"), units_of(stats, "test")
     perm = np.random.default_rng(seed).permutation(dev)
     val = perm[: int(round(VAL_SHARE * len(dev)))]
     fit = np.setdiff1d(dev, val)
+    # Condition model fitted on the fitting engines only (validation and test residuals are out of sample).
     df = frame(stats, fit)
     parts = {name: df[df.unit.isin(u)] for name, u in (("fit", fit), ("val", val), ("test", test))}
     split = Split({}, {}, {}, FEATURES)
@@ -136,12 +149,15 @@ def benchmark_seed(stats: FlightStats, seed: int, models: list[str], log=print) 
         t0 = time.time()
         predict = MODELS[name](split, seed)
         seconds[name] = time.time() - t0
+        # Both feature sets hold the same windows in the same order, so the "default"
+        # bookkeeping (unit, cycle, rul) matches every model's predictions.
         out.append(windows_table(split.test["default"], predict("test"), model=name, seed=seed))
         log(f"  seed {seed} {name}: test RMSE {rmse(out[-1].rul, out[-1].pred):.2f} ({seconds[name]:.0f} s)")
     return pd.concat(out, ignore_index=True), seconds
 
 
 def gb_features(train: pd.DataFrame, seed: int):
+    """Pipeline and gradient boosting with the FEATURES config, on every window of `train`."""
     pipe = FeaturePipeline(FEATURES, seed).fit(train)
     tr = pipe.train_windows(train)
     return pipe, make_baseline(seed).fit(tr.X, tr.target)
@@ -153,6 +169,7 @@ def decision_seed(stats: FlightStats, seed: int) -> tuple[pd.DataFrame, pd.DataF
     oof = []
     for k, held in enumerate(engine_folds(dev, N_FOLDS, seed)):
         fit = np.setdiff1d(dev, held)
+        # Refit the condition model per fold: held-out engines must not shape their own residuals.
         df = frame(stats, fit)
         pipe, model = gb_features(df[df.unit.isin(fit)], seed)
         va = pipe.train_windows(df[df.unit.isin(held)])
@@ -164,6 +181,7 @@ def decision_seed(stats: FlightStats, seed: int) -> tuple[pd.DataFrame, pd.DataF
 
 
 def run_all(a) -> None:
+    """Compute and save the benchmark and the decision predictions of every seed not saved yet."""
     stats = load_stats(a.data_dir)
     runs = a.out_dir / "runs"
     runs.mkdir(parents=True, exist_ok=True)
@@ -186,12 +204,16 @@ def run_all(a) -> None:
 
 # ---------------------------------------------------------------- intervals and policies
 def halfwidth(pred: np.ndarray, cal: pd.DataFrame) -> np.ndarray:
-    """CP-bins half-width for every level in ALPHAS, (A, n)."""
+    """CP-bins half-width for every level in ALPHAS, (A, n).
+
+    Bands use the scaled EDGES (flights); scores are |rul - pred| without a cap (CAP is not binding).
+    """
     return cp_bins_halfwidth(pred, cal.pred.to_numpy(), np.abs(cal.rul.to_numpy() - cal.pred.to_numpy()),
                              ALPHAS, EDGES)
 
 
 def lives(df: pd.DataFrame) -> np.ndarray:
+    """Failure flight of each engine (cycle + true RUL of any of its windows), in unit order."""
     return (df.cycle + df.rul).groupby(df.unit).first().to_numpy(float)
 
 
@@ -207,11 +229,13 @@ def tuning(oof: pd.DataFrame) -> dict:
     fi, fp, life = [], [], []
     for k in sorted(oof.fold.unique()):
         own = oof[oof.fold == k].sort_values(["unit", "cycle"])
+        # Each fold's intervals are calibrated on the other folds only (cross-conformal).
         a, b = firing(own, halfwidth(own.pred.to_numpy(), oof[oof.fold != k]))
         fi.append(a), fp.append(b), life.append(lives(own))
     fi, fp, life = np.concatenate(fi, axis=1), np.concatenate(fp, axis=1), np.concatenate(life)
     io, po = outcomes(fi, life, LEAD), outcomes(fp, life, LEAD)
     out = {}
+    # "alpha" and "margin" are stored as indices into ALPHAS and MARGINS.
     for r in RATIOS:
         out[r] = {"alpha": int(np.argmin(normalised_cost(*io, life, r))),
                   "margin": int(np.argmin(normalised_cost(*po, life, r))),
@@ -221,7 +245,9 @@ def tuning(oof: pd.DataFrame) -> dict:
 
 def simulate_test(oof: pd.DataFrame, test: pd.DataFrame) -> dict:
     """Outcomes of every policy on the test engines: failed, used (R, E), and the interval check."""
+    # Sorted by unit and cycle, the order first_crossing requires.
     test = test.sort_values(["unit", "cycle"]).reset_index(drop=True)
+    # Test intervals calibrated on all development out-of-fold scores; no test engine is used.
     q = halfwidth(test.pred.to_numpy(), oof)
     fi, fp = firing(test, q)
     life = lives(test)
@@ -249,8 +275,10 @@ def bootstrap_costs(sims: list[dict], n_boot: int = 2000, seed: int = 0) -> tupl
     """Costs pooled over seeds; engines resampled with their seeds stacked (paired between policies)."""
     life = sims[0]["life"]
     E = len(life)
+    # Bootstrap as engine weights (draw counts), as in scripts/decision_study.py.
     w = np.stack([np.bincount(np.random.default_rng(seed + b).integers(0, E, E), minlength=E)
                   for b in range(n_boot)]).astype(float)
+    # Row 0 (all ones) is the original sample: c[0] is the point estimate, c[1:] the resamples.
     w = np.vstack([np.ones(E), w])
     costs, rows = {}, []
     ratios = np.asarray(RATIOS, float)[:, None]
@@ -272,6 +300,7 @@ def bootstrap_costs(sims: list[dict], n_boot: int = 2000, seed: int = 0) -> tupl
 
 
 def engine_bootstrap_mean(values: np.ndarray, groups: np.ndarray, n_boot: int = 2000, seed: int = 0):
+    """Mean of per-window `values` and its 95 % interval from resampling whole engines (`groups`)."""
     _, codes = np.unique(groups, return_inverse=True)
     n = codes.max() + 1
     s, c = np.bincount(codes, values, n), np.bincount(codes, minlength=n)
@@ -282,6 +311,7 @@ def engine_bootstrap_mean(values: np.ndarray, groups: np.ndarray, n_boot: int = 
 
 # ---------------------------------------------------------------- report
 def report(a) -> None:
+    """RQ1 ranking, RQ2 coverage and RQ3 costs from the saved runs; writes summary.json and figures."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -360,6 +390,7 @@ def report(a) -> None:
         below = (w.rul < w.lo).to_numpy(float)
         near = (w.rul < NEAR).to_numpy()
         cal = pd.concat([s["oof"] for s in sims])
+        # Reference: the 90 % interval that ignores the sensors (quantiles of the RUL itself).
         ref_width = float(np.quantile(cal.rul, 0.95) - np.quantile(cal.rul, 0.05))
         oof_cov = []
         for s in sims:
@@ -400,6 +431,14 @@ def report(a) -> None:
 
 
 def hypotheses(s: dict) -> dict:
+    """Verdicts of H6a (RQ1 ranking), H6b (RQ2 coverage and width) and H6c (RQ3 costs) from `summary`.
+
+    H6a: gradient boosting with features is best and every other model's 95 % interval
+    of the RMSE difference lies above zero. H6b: test coverage >= MIN_COVERAGE with a mean
+    width of at most MAX_WIDTH_SHARE of the reference width. H6c: the RQ3 pattern of C-MAPSS
+    repeats (tuned policies beat age, the untuned point fails often, the untuned interval
+    beats it, and the tuned interval and point tie within TUNED_TIE).
+    """
     out = {}
     m = s["rq1"]["models"]
     if REFERENCE in m and len(m) > 1:
@@ -427,6 +466,7 @@ def hypotheses(s: dict) -> dict:
 
 
 def main() -> None:
+    """Run the missing seeds, then build the report (paper appendix C)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     p.add_argument("--models", nargs="+", default=RANKED, choices=RANKED)
@@ -438,6 +478,7 @@ def main() -> None:
     if a.threads:
         import torch
         from threadpoolctl import threadpool_limits
+        # Called without `with`: the limit stays in force for the whole process.
         threadpool_limits(a.threads)
         torch.set_num_threads(a.threads)
     a.out_dir.mkdir(parents=True, exist_ok=True)

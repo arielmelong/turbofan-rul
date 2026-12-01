@@ -38,7 +38,8 @@ N_BATCHES, K = 200, 5
 
 
 def alarm_stats(monitor: DriftMonitor, batches: list[pd.DataFrame]) -> dict:
-    res = [monitor.check(b) for b in batches]
+    """Share of batches with an alarm, median score, and the sensor most often ranked first."""
+    res =[monitor.check(b) for b in batches]
     top = pd.Series([r["drifted_sensors"][0] for r in res if r["drifted_sensors"]]).value_counts()
     return {"alarm_rate": float(np.mean([r["drift_detected"] for r in res])),
             "score_median": float(np.median([r["score"] for r in res])),
@@ -46,18 +47,27 @@ def alarm_stats(monitor: DriftMonitor, batches: list[pd.DataFrame]) -> dict:
 
 
 def run_seed(a, seed: int) -> dict:
+    """Build a monitor on one random engine split and measure its alarm rate in every scenario.
+
+    `a` is the parsed command line (data dir, sensor, n_ref, n_cal). The monitor reads
+    raw sensors, as the v1.0 monitor served for FD001.
+    """
     fd1 = read_split(a.data_dir / "train_FD001.txt")
+    # Only the list of non-constant sensors is used; the monitor reads raw (unscaled) values.
     feats = Preprocessor().fit(fd1).features
+    # Three disjoint groups of engines: reference, calibration, unseen evaluation.
     units = np.random.default_rng(seed).permutation(fd1.unit.unique())
     ref_u, cal_u = units[:a.n_ref], units[a.n_ref:a.n_ref + a.n_cal]
     eval_u = units[a.n_ref + a.n_cal:]
 
     monitor = DriftMonitor().fit(fd1[fd1.unit.isin(ref_u)], feats)
     monitor.calibrate(engine_batches(fd1, cal_u, K, 300, seed=seed))
+    # Total spread of the sensor over the reference fleet: the unit of the offset and spread scenarios.
     sigma = fd1[fd1.unit.isin(ref_u)][a.sensor].std()
     clean = engine_batches(fd1, eval_u, K, N_BATCHES, seed=seed + 1)
 
     def load(name):
+        """Read one raw C-MAPSS file by name, e.g. "test_FD001"."""
         return read_split(a.data_dir / f"{name}.txt")
 
     test1, fd3, fd2 = load("test_FD001"), load("train_FD003"), load("train_FD002")
@@ -71,7 +81,9 @@ def run_seed(a, seed: int) -> dict:
     for d in (0.25, 0.5, 1.0, 2.0):
         scenarios[f"offset {a.sensor} +{d} std"] = [
             b.assign(**{a.sensor: b[a.sensor] + d * sigma}) for b in clean]
+    # Sensor scenarios reuse the clean batches, so they differ from "no drift" only by the change.
     for f in (2.0, 3.0):
+        # Noise of std sigma * sqrt(f² - 1) brings the total std from sigma to f * sigma.
         rng = np.random.default_rng(seed + 10)
         scenarios[f"spread {a.sensor} x{f:g}"] = [
             b.assign(**{a.sensor: b[a.sensor] + rng.normal(0, sigma * np.sqrt(f**2 - 1), len(b))})
@@ -87,6 +99,7 @@ def run_seed(a, seed: int) -> dict:
 
 
 def main() -> None:
+    """Run all seeds, write reports/drift_study.json and print the alarm rate range per scenario."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data-dir", type=Path, default=ROOT / "data" / "raw")
     p.add_argument("--out", type=Path, default=ROOT / "reports" / "drift_study.json")

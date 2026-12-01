@@ -12,6 +12,11 @@ docs/PROJECT.md fixes the protocol before any batch was scored. In short:
   `batch_scores` gives exactly `DriftMonitor.score` of the batch's cycles.
 
 The test set is not used.
+
+Paper appendix B. Driven by ``scripts/drift_harm_study.py``. Pipeline:
+``run_seed`` (fit per fold, score every scenario per engine) -> ``fold_batches``
+(random batches of 5 engines, alarm vs harm per batch). Scoring per engine once and
+summing per batch is what makes 200 batches x dozens of scenarios affordable.
 """
 
 from __future__ import annotations
@@ -37,18 +42,25 @@ BATCH_ENGINES = 5
 N_BATCHES = 200
 HARM_TAIL = 0.025               # harmed: RMSE above the 97.5th or coverage below the 2.5th percentile
                                 # of the normal batches
-NEAR_FAILURE = 30
+NEAR_FAILURE = 30               # cycles; rmse_near is computed on windows with true RUL <= this
+# Per-engine sums that add up over a batch (see engine_scores).
 SCORE_COLS = ("n", "sse", "covered", "width", "bias", "n_near", "sse_near")
 
 
 @dataclass(frozen=True)
 class Scenario:
+    """One simulated change of the incoming data.
+
+    `size` is in within-regime standard deviations for "offset", a factor on the std for "spread".
+    """
+
     kind: str                   # none, early life, offset, spread, other fleet
     sensor: str | None = None
     size: float | None = None
 
     @property
     def name(self) -> str:
+        """Readable label used in the reports, e.g. "offset s_11 +1 std"."""
         if self.kind == "offset":
             return f"offset {self.sensor} +{self.size:g} std"
         if self.kind == "spread":
@@ -62,7 +74,11 @@ class Scenario:
 
 
 def scenarios(sensors: list[str], other_fleet: bool = True) -> list[Scenario]:
-    out = [Scenario("none"), Scenario("early life")]
+    """All scenarios of the protocol: none, early life, each offset size and a spread per sensor, other fleet.
+
+    "none" comes first: it is the reference the other scenarios are paired with.
+    """
+    out =[Scenario("none"), Scenario("early life")]
     out += [Scenario("offset", s, d) for d in OFFSETS for s in sensors]
     out += [Scenario("spread", s, SPREAD) for s in sensors]
     if other_fleet:
@@ -83,11 +99,18 @@ def row_std(pipe: FeaturePipeline, df: pd.DataFrame, sensor: str) -> np.ndarray:
 
 def shift(scenario: Scenario, df: pd.DataFrame, pipe: FeaturePipeline,
           seed) -> tuple[pd.DataFrame, pd.Series | None]:
-    """Shifted copy of the engines and, for `early life`, the last cycle kept per engine."""
+    """Shifted copy of the engines and, for `early life`, the last cycle kept per engine.
+
+    `df` holds raw cycles (the API's input), so shifts are applied in sensor units,
+    scaled by the within-regime std of the training engines. `seed` may be a
+    sequence such as [seed, fold, scenario] (any numpy seed).
+    """
     rng = np.random.default_rng(seed)
     if scenario.kind in ("none", "other fleet"):
         return df, None
     if scenario.kind == "early life":
+        # The frame is not truncated here: engine_scores needs the whole engine to
+        # know the true RUL, and applies the cut itself.
         life = df.groupby("unit").cycle.max()
         share = rng.uniform(*EARLY_LIFE, len(life))
         cut = np.maximum(np.round(share * life.to_numpy()), pipe.config.window)
@@ -98,6 +121,8 @@ def shift(scenario: Scenario, df: pd.DataFrame, pipe: FeaturePipeline,
     if scenario.kind == "offset":
         x = x + scenario.size * sd
     elif scenario.kind == "spread":
+        # Adding independent noise of variance sd² (size² - 1) multiplies the
+        # within-regime std by `size` (variances add), assuming the sensor's std is sd.
         x = x + rng.normal(0, 1, len(x)) * sd * np.sqrt(scenario.size ** 2 - 1)
     else:
         raise ValueError(f"unknown scenario {scenario.kind!r}")
@@ -110,6 +135,10 @@ def engine_scores(pipe: FeaturePipeline, model, monitor: DriftMonitor, interval:
 
     Windows are built on the whole engine, then cut, so features and true RUL are those of an
     engine observed up to the cut.
+
+    Returns (table, counts): one row per engine (sorted unit order) with the
+    SCORE_COLS sums, and the monitor's bin counts per engine (`engine_bin_counts`).
+    Sums rather than means, so that any batch of engines is scored by adding rows.
     """
     cap = pipe.config.cap
     units = np.sort(df.unit.unique())
@@ -117,10 +146,13 @@ def engine_scores(pipe: FeaturePipeline, model, monitor: DriftMonitor, interval:
     keep = ws.rul <= MAX_EVAL_RUL
     if cut is not None:
         keep &= ws.cycle <= cut.loc[ws.unit].to_numpy()
+        # The monitor only sees the cycles up to the cut.
         df = df[df.cycle.to_numpy() <= cut.loc[df.unit].to_numpy()]
+    # Engine index 0..m-1 of every kept window, for the bincount sums below.
     idx = np.searchsorted(units, ws.unit[keep])
     pred = np.clip(model.predict(ws.X[keep]), 0, cap) if keep.any() else np.zeros(0)
     rul = ws.rul[keep]
+    # Errors against the capped truth, as in calibration: the interval covers the capped RUL.
     err = pred - np.minimum(rul, cap)                   # positive: predicts more life than is left
     hw = np.asarray(interval["halfwidth"][level_key(level)])[rul_bins(pred, tuple(interval["edges"]))]
     near = (rul <= NEAR_FAILURE).astype(float)
@@ -145,13 +177,19 @@ def engine_bin_counts(monitor: DriftMonitor, df: pd.DataFrame, units: np.ndarray
     parts = []
     for f in monitor.features:
         nb = len(monitor.ref_frac[f])
+        # Same binning rule as DriftMonitor.bin_counts (side="right").
         b = np.searchsorted(np.asarray(monitor.edges[f]), df[f].to_numpy(float), side="right")
+        # 2-D histogram (engine, bin) in one bincount via the flat index engine * nb + bin.
         parts.append(np.bincount(u * nb + b, minlength=len(units) * nb).reshape(len(units), nb))
     return np.concatenate(parts, axis=1)
 
 
 def batch_scores(monitor: DriftMonitor, counts: np.ndarray, batches: np.ndarray) -> np.ndarray:
-    """Drift score of each batch (rows of engine indices), from the engines' bin counts."""
+    """Drift score of each batch (rows of engine indices), from the engines' bin counts.
+
+    A vectorised copy of `DriftMonitor.score` (same EPS floor, same normalisation):
+    the bin counts of a batch are the sums of its engines' counts.
+    """
     total = counts[batches].sum(axis=1).astype(float)
     best = np.full(len(batches), -np.inf)
     start = 0
@@ -166,14 +204,21 @@ def batch_scores(monitor: DriftMonitor, counts: np.ndarray, batches: np.ndarray)
 
 
 def draw_batches(n_units: int, seed, n_batches: int = N_BATCHES, k: int = BATCH_ENGINES) -> np.ndarray:
+    """(n_batches, k) engine indices; engines are distinct within a batch, batches may overlap."""
     rng = np.random.default_rng(seed)
     return np.stack([rng.choice(n_units, size=min(k, n_units), replace=False) for _ in range(n_batches)])
 
 
 def batch_metrics(table: pd.DataFrame, counts: np.ndarray, batches: np.ndarray,
                   monitor: DriftMonitor) -> pd.DataFrame:
+    """Per batch: drift score and alarm, and the model's RMSE, coverage, width, bias and near-failure RMSE.
+
+    Ratios of summed numbers, so every window of the batch weighs the same
+    (not every engine). A batch without windows near failure gets NaN for rmse_near.
+    """
     s = {c: table[c].to_numpy(float)[batches].sum(axis=1) for c in SCORE_COLS}
     score = batch_scores(monitor, counts, batches)
+    # Empty denominators (e.g. no window near failure) give NaN rather than a warning.
     with np.errstate(divide="ignore", invalid="ignore"):
         return pd.DataFrame({
             "score": score, "alarm": score > monitor.threshold,
@@ -193,6 +238,7 @@ def run_seed(subset: str, train: pd.DataFrame, other: pd.DataFrame | None, seed:
     level = DEFAULT_LEVEL[subset]
     folds = engine_folds(train.unit.unique(), N_FOLDS, seed)
     fits, oof = [], []
+    # Pass 1: fit the served recipe on each set of 4 folds and collect out-of-fold predictions.
     for k, held in enumerate(folds):
         t0 = time.time()
         is_held = train.unit.isin(held)
@@ -205,6 +251,9 @@ def run_seed(subset: str, train: pd.DataFrame, other: pd.DataFrame | None, seed:
     oof = pd.concat(oof, ignore_index=True)
 
     tables, counts, fold_meta, names = [], [], [], None
+    # Pass 2: per held-out fold, calibrate the interval on the *other* folds' out-of-fold
+    # scores (never on the held-out engines), build the monitor on the fitting engines,
+    # then score every scenario on the held-out engines.
     for k, held in enumerate(folds):
         t0 = time.time()
         pipe, model = fits[k]
@@ -218,6 +267,7 @@ def run_seed(subset: str, train: pd.DataFrame, other: pd.DataFrame | None, seed:
         names = [sc.name for sc in chosen]
         fold_counts = []
         for i, sc in enumerate(chosen):
+            # Seed per (seed, fold, scenario): each scenario's randomness is reproducible on its own.
             df, cut = shift(sc, other if sc.kind == "other fleet" else evaluation, pipe, [seed, k, i])
             table, c = engine_scores(pipe, model, monitor, interval, level, df, cut)
             tables.append(table.assign(fold=k, scenario=i))
@@ -243,12 +293,16 @@ def fold_batches(table: pd.DataFrame, counts: np.ndarray, fold: dict, seed: int)
     for i, sc in enumerate(Scenario(**d) for d in fold["scenarios"]):
         rows = np.flatnonzero(table.scenario.to_numpy() == i)
         t, c = table.iloc[rows].reset_index(drop=True), counts[rows]
+        # Paired scenarios reuse the seed of "none": batch b holds the same engines in
+        # every paired scenario, so a change in RMSE is due to the shift, not the draw.
         batches = draw_batches(len(t), [seed, k] if sc.paired else [seed, k, 1])
         out.append(batch_metrics(t, c, batches, monitor).assign(
             fold=k, scenario=sc.name, kind=sc.kind, sensor=sc.sensor, size=sc.size,
             batch=np.arange(len(batches))))
     df = pd.concat(out, ignore_index=True)
     none = df[df.scenario == "none"].set_index("batch")
+    # Harm thresholds come from the unshifted batches of the same fold, so up to about
+    # 5 % of normal batches count as "harmed" by construction (2.5 % per criterion).
     rmse_q = np.quantile(none.rmse, 1 - HARM_TAIL)
     cov_q = np.quantile(none.coverage, HARM_TAIL)
     df["harm_rmse"] = df.rmse > rmse_q

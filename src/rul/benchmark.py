@@ -18,6 +18,9 @@ information as the sequence models get) and with the features selected in
 Phase 2 (baseline and age), which the sequence models do not receive.
 Hyperparameters are the published defaults, with the exceptions documented
 in `MODELS`; nothing is tuned on the test set.
+
+Paper section 4. Driven by ``scripts/benchmark.py`` (C-MAPSS) and reused by
+``scripts/ncmapss_study.py`` (RQ6).
 """
 
 from __future__ import annotations
@@ -42,7 +45,11 @@ N_JOBS = 4                      # aeon models (numba / joblib threads)
 
 @dataclass
 class Split:
-    """Windows of one subset and seed, in two feature sets: v1.0 ("default") and Phase 2 ("selected")."""
+    """Windows of one subset and seed, in two feature sets: v1.0 ("default") and Phase 2 ("selected").
+
+    ``train`` also holds "all": the default features without thinning, for the
+    GB-all-windows control. ``val`` and ``test`` are never thinned.
+    """
 
     train: dict[str, WindowSet]
     val: dict[str, WindowSet]
@@ -51,17 +58,24 @@ class Split:
 
 
 def thin(ws: WindowSet, stride: int) -> WindowSet:
+    """Keep every `stride`-th window per engine, counted back from failure (all fields filtered together)."""
     keep = _every_nth_window(ws.unit, stride)
     return replace(ws, **{f.name: getattr(ws, f.name)[keep] for f in fields(ws)})
 
 
 def make_split(train: pd.DataFrame, test: pd.DataFrame, subset: str, seed: int,
                stride: int = TRAIN_STRIDE) -> Split:
+    """Split training engines 80 / 20 by engine (seeded) and build all window sets.
+
+    `train` and `test` are raw C-MAPSS frames for `subset`. Both feature sets
+    use the same validation engines, so their scores are paired.
+    """
     units = np.random.default_rng(seed).permutation(train.unit.unique())
     val_units = units[: int(round(VAL_SHARE * len(units)))]
     is_val = train.unit.isin(val_units)
     out = Split({}, {}, {}, SELECTED[subset])
     for name, cfg in (("default", FeatureConfig()), ("selected", SELECTED[subset])):
+        # Fitted on the training engines only; validation and test reuse its regimes and scaling.
         pipe = FeaturePipeline(cfg, seed).fit(train[~is_val])
         full = pipe.train_windows(train[~is_val])
         out.train[name] = thin(full, stride)
@@ -79,7 +93,10 @@ def _sequences(ws: WindowSet) -> np.ndarray:
 
 # ---------------------------------------------------------------- models
 # Each entry: fit on the split, return a function that predicts a WindowSet.
+# The returned function takes the name of a part ("val" or "test") and returns
+# raw predictions in cycles; run_model clips them to [0, cap].
 def fit_gb_default(split: Split, seed: int) -> Callable:
+    """Gradient boosting on the v1.0 summary features (same information as the sequence models)."""
     model = make_baseline(seed).fit(split.train["default"].X, split.train["default"].target)
     return lambda part: model.predict(getattr(split, part)["default"].X)
 
@@ -91,13 +108,16 @@ def fit_gb_all_windows(split: Split, seed: int) -> Callable:
 
 
 def fit_gb_selected(split: Split, seed: int) -> Callable:
+    """Gradient boosting on the Phase 2 features selected for this subset (the served model)."""
     tr = split.train["selected"]
+    # Passing None rather than all-ones weights: sample_weight slows histogram boosting down.
     weight = tr.weight if split.selected.weighting else None
     model = make_baseline(seed).fit(tr.X, tr.target, sample_weight=weight)
     return lambda part: model.predict(getattr(split, part)["selected"].X)
 
 
 def fit_cnn(split: Split, seed: int) -> Callable:
+    """1D CNN on the raw windows; the validation engines drive early stopping."""
     tr, va = split.train["default"], split.val["default"]
     model, _ = train_cnn(tr.windows, tr.target.astype(np.float32), va.windows, va.target.astype(np.float32),
                          epochs=100, seed=seed)
@@ -105,7 +125,9 @@ def fit_cnn(split: Split, seed: int) -> Callable:
 
 
 def fit_inception(split: Split, seed: int) -> Callable:
+    """InceptionTime on the raw windows, trained with the same loop as the CNN."""
     tr, va = split.train["default"], split.val["default"]
+    # Seed before building the network: fit_network's seed only orders the mini-batches.
     torch.manual_seed(seed)
     model = InceptionTimeRegressor(tr.windows.shape[2], window=tr.windows.shape[1])
     model, _ = fit_network(model, tr.windows, tr.target.astype(np.float32), va.windows,
@@ -114,6 +136,8 @@ def fit_inception(split: Split, seed: int) -> Callable:
 
 
 def fit_minirocket(split: Split, seed: int) -> Callable:
+    """MiniRocket (aeon defaults): random convolution features plus a ridge regression."""
+    # Imported lazily: aeon/numba is heavy and only needed for this study.
     from aeon.regression.convolution_based import MiniRocketRegressor
 
     tr = split.train["default"]
@@ -132,7 +156,11 @@ def fit_drcif(split: Split, seed: int, n_estimators: int = 50) -> Callable:
 
 
 def _every_nth_window(unit: np.ndarray, n: int) -> np.ndarray:
-    """Keep every n-th window of each engine, counted back from its last window (failure)."""
+    """Keep every n-th window of each engine, counted back from its last window (failure).
+
+    Counting from the end guarantees every engine keeps its window at failure,
+    the most informative one, whatever its length. Returns a boolean mask.
+    """
     pos_from_end = pd.Series(unit).groupby(unit).cumcount(ascending=False).to_numpy()
     return pos_from_end % n == 0
 
@@ -152,10 +180,17 @@ CONTROLS = {"GB-all-windows"}                    # reported, left out of the ran
 # ---------------------------------------------------------------- one run
 def run_model(name: str, split: Split, test_rul: np.ndarray, seed: int, cap: int = 125,
               fit: Callable | None = None) -> dict:
-    """Fit `MODELS[name]` (or `fit`, same signature) on the split; score validation and test engines."""
+    """Fit `MODELS[name]` (or `fit`, same signature) on the split; score validation and test engines.
+
+    `test_rul` is the official (uncapped) RUL of the test engines, in unit order.
+    Predictions are clipped to [0, cap] cycles. Returns validation metrics
+    (``cv.validation_metrics``), test metrics, wall-clock fit/predict seconds
+    and the rounded test predictions per unit.
+    """
     t0 = time.time()
     predict = (fit or MODELS[name])(split, seed)
     fit_s = time.time() - t0
+    # Unit/RUL bookkeeping is the same for both feature sets; only X differs.
     val_ws = split.val["default"]
     val = pd.DataFrame({"unit": val_ws.unit, "rul": val_ws.rul, "pred": np.clip(predict("val"), 0, cap)})
     t0 = time.time()

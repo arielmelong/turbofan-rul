@@ -7,6 +7,11 @@ higher is better:
 * monotonicity   - does the signal move in one direction over an engine's life?
 * trendability   - do all engines follow the same shape over their (normalised) life?
 * prognosability - do engines end at the same value at failure, relative to how far they travel?
+
+Used by the data analysis (notebook 04) that motivates the choices of paper
+sections 2 and 3 (RUL cap, baseline feature, regimes); `fault_modes` is reused
+by ``scripts/uncertainty_study.py`` to report interval coverage per fault mode.
+Nothing here feeds the served model.
 """
 
 from __future__ import annotations
@@ -42,9 +47,11 @@ def trendability(df: pd.DataFrame, col: str, span: int | None = 10, n_points: in
     """Smallest absolute correlation between two engines' trajectories over normalised life."""
     grid = np.linspace(0, 1, n_points)
     rows = []
+    # Engines have different lifetimes: resample each onto a common 0..1 life grid.
     for x in _per_engine(df, col, span):
         rows.append(np.interp(grid, np.linspace(0, 1, len(x)), x))
     m = np.vstack(rows)
+    # A flat trajectory has no defined correlation; leave it out.
     m = m[m.std(axis=1) > 0]
     if len(m) < 2:
         return 0.0
@@ -118,6 +125,8 @@ def hinge_fit(t: np.ndarray, y: np.ndarray, min_tail: int = 10) -> dict:
     """
     t, y = np.asarray(t, float), np.asarray(y, float)
     best = None
+    # Exhaustive search over candidate onsets: for a fixed t0 the model is linear in
+    # (a, b), so each candidate is one least-squares solve.
     for t0 in t[: max(len(t) - min_tail, 1)]:
         X = np.column_stack([np.ones_like(t), np.maximum(0.0, t - t0)])
         coef, *_ = np.linalg.lstsq(X, y, rcond=None)
@@ -142,8 +151,12 @@ def degradation_onset(df: pd.DataFrame, col: str, min_tail: int = 10) -> pd.Data
 
 
 def life_fraction_observed(test: pd.DataFrame, true_rul: np.ndarray) -> pd.Series:
-    """Share of its total life that each test engine has recorded before the cut-off."""
-    hist = test.groupby("unit").cycle.max().sort_index().to_numpy(float)
+    """Share of its total life that each test engine has recorded before the cut-off.
+
+    Total life = recorded cycles + true RUL. Indexed by unit 1..N, which assumes
+    the C-MAPSS numbering (units 1..N, in the order of the RUL file).
+    """
+    hist =test.groupby("unit").cycle.max().sort_index().to_numpy(float)
     return pd.Series(hist / (hist + np.asarray(true_rul, float)), index=np.arange(1, len(hist) + 1))
 
 
@@ -168,7 +181,9 @@ def fault_modes(fd003_norm: pd.DataFrame, fd001_norm: pd.DataFrame, sensors: lis
 
     sig3 = end_of_life_signature(fd003_norm, sensors)
     sig1 = end_of_life_signature(fd001_norm, sensors)
+    # FD001 is projected with FD003's scaling so both live in the same space.
     mu, sd = sig3.mean(), sig3.std()
     km = KMeans(2, n_init=10, random_state=seed).fit((sig3 - mu) / sd)
-    hpc = np.bincount(km.predict((sig1 - mu) / sd), minlength=2).argmax()
+    # Majority vote of the FD001 engines names the HPC cluster (k-means labels are arbitrary).
+    hpc =np.bincount(km.predict((sig1 - mu) / sd), minlength=2).argmax()
     return pd.Series(np.where(km.labels_ == hpc, "HPC", "fan"), index=sig3.index, name="mode")

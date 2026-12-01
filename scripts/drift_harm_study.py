@@ -26,6 +26,7 @@ from pathlib import Path
 
 import matplotlib
 
+# Non-interactive backend before pyplot is imported (runs headless, in parallel processes).
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
@@ -51,12 +52,17 @@ ROOT = Path(__file__).resolve().parents[1]  # project root: defaults work from a
 SUBSETS = ["FD001", "FD002", "FD003", "FD004"]
 FAULTS = ("offset", "spread")
 MAX_FALSE_ALARM = 0.03          # API decision for FD002/FD004
+# Thresholds of the pre-registered hypotheses (docs/PROJECT.md):
+# H5a: early-life engines raise alarms (>= 20 % of batches) without harm (<= 10 %);
+# H5b: some sensor fault harms >= 50 % of batches while alarming in < 50 % (a miss);
+# H5c: across sensors, the drift score ranks harm poorly (Spearman rho < 0.5).
 EARLY_MIN_ALARM, EARLY_MAX_HARM = 0.2, 0.1       # H5a
 MISS_MIN_HARM, MISS_MAX_ALARM = 0.5, 0.5         # H5b
 MAX_RANK_RHO = 0.5                               # H5c
 
 
 def main() -> None:
+    """Run the missing (subset, seed) pairs, then build the report (paper appendix B)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=SUBSETS)
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
@@ -75,10 +81,12 @@ def main() -> None:
 
 
 def run_path(out_dir: Path, subset: str, seed: int) -> Path:
+    """Path stem of one run; the .npz holds per-engine scores and bin counts, the .json the metadata."""
     return out_dir / "runs" / f"{subset}_seed{seed}"
 
 
 def run_all(a) -> None:
+    """Score every scenario for each requested subset and seed not saved yet."""
     for subset in a.subsets:
         train = load_subset(a.data_dir, subset)[0]
         other = load_subset(a.data_dir, OTHER_FLEET[subset])[0]
@@ -99,6 +107,7 @@ def run_all(a) -> None:
 
 
 def load_batches(out_dir: Path) -> pd.DataFrame:
+    """Rebuild the batches of every saved run (one row per batch and scenario) from per-engine scores."""
     parts = []
     for meta_path in sorted((out_dir / "runs").glob("*.json")):
         meta = json.loads(meta_path.read_text())
@@ -115,6 +124,7 @@ def load_batches(out_dir: Path) -> pd.DataFrame:
 
 
 def rates(g: pd.DataFrame) -> dict:
+    """Alarm and harm rates (pooled and range over seeds) and median batch metrics of one scenario."""
     per_seed = g.groupby("seed")[["alarm", "harm"]].mean()
     return {
         "alarm_rate": g.alarm.mean(), "harm_rate": g.harm.mean(),
@@ -128,6 +138,7 @@ def rates(g: pd.DataFrame) -> dict:
 
 
 def scenario_table(b: pd.DataFrame) -> pd.DataFrame:
+    """One row per subset and scenario with its `rates`."""
     rows = []
     for (subset, scenario), g in b.groupby(["subset", "scenario"], sort=False):
         first = g.iloc[0]
@@ -137,11 +148,17 @@ def scenario_table(b: pd.DataFrame) -> pd.DataFrame:
 
 
 def seeds_meeting(g: pd.DataFrame, condition) -> int:
+    """Number of seeds whose alarm and harm rates satisfy `condition(alarm, harm)`."""
     per_seed = g.groupby("seed")[["alarm", "harm"]].mean()
     return int(sum(condition(r.alarm, r.harm) for r in per_seed.itertuples()))
 
 
 def hypotheses(b: pd.DataFrame, table: pd.DataFrame) -> dict:
+    """Verdict on H5a-H5c per subset.
+
+    H5a and H5b hold only if they hold on the pooled rates *and* in at least 80 % of the
+    seeds, so one lucky seed cannot carry them. H5c is decided on the pooled medians.
+    """
     out = {}
     for subset, bs in b.groupby("subset"):
         n_seeds = bs.seed.nunique()
@@ -149,6 +166,7 @@ def hypotheses(b: pd.DataFrame, table: pd.DataFrame) -> dict:
         t = table[table.subset == subset].set_index("scenario")
 
         def early_ok(alarm, harm):
+            """H5a condition: frequent alarms, rare harm."""
             return alarm >= EARLY_MIN_ALARM and harm <= EARLY_MAX_HARM
 
         early = bs[bs.kind == "early life"]
@@ -158,6 +176,7 @@ def hypotheses(b: pd.DataFrame, table: pd.DataFrame) -> dict:
         h5a["holds"] = bool(early_ok(h5a["alarm_rate"], h5a["harm_rate"]) and n_early >= need)
 
         def miss_ok(alarm, harm):
+            """H5b condition: frequent harm, infrequent alarms (the monitor misses it)."""
             return harm >= MISS_MIN_HARM and alarm < MISS_MAX_ALARM
 
         misses = []
@@ -169,6 +188,8 @@ def hypotheses(b: pd.DataFrame, table: pd.DataFrame) -> dict:
                                "rmse_ratio_median": r.rmse_ratio_median, "seeds_meeting": n_ok})
         h5b = {"holds": bool(misses), "scenarios": sorted(misses, key=lambda m: -m["harm_rate"])}
 
+        # H5c: across sensors shifted by the same amount, does a higher drift score go
+        # with a larger loss of accuracy? Decided on the 1-std offset.
         h5c = {}
         for size in OFFSETS:
             per_sensor = t[(t.kind == "offset") & (t["size"] == size)]
@@ -192,6 +213,10 @@ def confusion(b: pd.DataFrame) -> dict:
 
 
 def plot(table: pd.DataFrame, path: Path) -> None:
+    """Alarm rate against harm rate, one point per scenario, one panel per subset.
+
+    Points on the diagonal would mean an alarm tracks harm; above it, alarms without harm.
+    """
     subsets = list(dict.fromkeys(table.subset))
     fig, axes = plt.subplots(1, len(subsets), figsize=(3.6 * len(subsets), 3.8), squeeze=False)
     style = {"none": ("k", "o"), "early life": ("tab:green", "D"), "other fleet": ("tab:purple", "s"),
@@ -217,6 +242,7 @@ def plot(table: pd.DataFrame, path: Path) -> None:
 
 
 def report(out_dir: Path) -> None:
+    """Write summary.json, scenarios.csv and alarm_vs_harm.png, and print the verdicts."""
     b = load_batches(out_dir)
     table = scenario_table(b)
     hyp = hypotheses(b, table)
@@ -224,8 +250,9 @@ def report(out_dir: Path) -> None:
     for subset, bs in b.groupby("subset"):
         pooled[subset] = {"all shifts": confusion(bs[bs.kind != "none"]),
                           "sensor faults": confusion(bs[bs.kind.isin(FAULTS)])}
+    # The monitor is served on FD002/FD004 only if its false-alarm rate on unshifted batches is low.
     false_alarm = table[table.kind == "none"].set_index("subset").alarm_rate
-    api = {s: {"false_alarm_rate": float(false_alarm[s]), "serve": bool(false_alarm[s] <= MAX_FALSE_ALARM)}
+    api ={s: {"false_alarm_rate": float(false_alarm[s]), "serve": bool(false_alarm[s] <= MAX_FALSE_ALARM)}
            for s in ("FD002", "FD004") if s in false_alarm}
     summary = {
         "settings": {"folds": N_FOLDS, "batches_per_fold": N_BATCHES, "engines_per_batch": BATCH_ENGINES,

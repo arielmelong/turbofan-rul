@@ -28,6 +28,11 @@ MODELS = ("baseline", "cnn")
 
 
 def evaluate(df: pd.DataFrame, cap: float = DEFAULT_RUL_CAP, n_boot: int = 5000, seed: int = 0) -> dict:
+    """Point metrics, engine-bootstrap 95 % intervals and the paired CNN - baseline difference.
+
+    `df` has one row per test engine with columns true_rul, baseline and cnn (cycles).
+    Every interval uses the same `seed`, hence the same resampled engines.
+    """
     y = df["true_rul"].to_numpy(float)
     capped = partial(rmse_capped, cap=cap)
     out: dict = {"n_engines": int(len(y)), "n_engines_above_cap": int((y > cap).sum()),
@@ -50,6 +55,7 @@ def evaluate(df: pd.DataFrame, cap: float = DEFAULT_RUL_CAP, n_boot: int = 5000,
 
 
 def main() -> None:
+    """Evaluate one subset, write reports/evaluation_<subset>.json and print a summary."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--subset", default="FD001")
     p.add_argument("--reports", type=Path, default=ROOT / "reports")
@@ -67,7 +73,8 @@ def main() -> None:
         print(f"  {m:8s} RMSE {r['rmse']:5.2f} [{lo:.2f}, {hi:.2f}]   capped truth {r['rmse_capped']:5.2f} "
               f"[{clo:.2f}, {chi:.2f}]   late near failure {r['late_share_30']:.0%}")
     for metric, d in res["cnn_minus_baseline"].items():
-        verdict = "significant" if d["ci_low"] > 0 or d["ci_high"] < 0 else "not significant"
+        # Significant when the 95 % interval of the difference excludes zero.
+        verdict ="significant" if d["ci_low"] > 0 or d["ci_high"] < 0 else "not significant"
         print(f"  CNN - baseline, {metric:11s} {d['diff']:+.2f} [{d['ci_low']:+.2f}, {d['ci_high']:+.2f}]  "
               f"({verdict} at 95 %)")
 

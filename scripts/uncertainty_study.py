@@ -52,12 +52,18 @@ MIN_VAL_COVERAGE = 0.87                                    # selection rule, fix
 
 
 def band_name(lo: float, hi: float) -> str:
+    """Label of a true-RUL band, e.g. "0-30"; the open top band is shown as ending at 150."""
     return f"{lo}-{min(hi, MAX_EVAL_RUL)}"
 
 
 # ---------------------------------------------------------------- one subset and seed
 def fit_folds(fit_df, val_df, test_df, subset, seed):
-    """Out-of-fold calibration predictions, and every fold model's predictions on val and test."""
+    """Out-of-fold calibration predictions, and every fold model's predictions on val and test.
+
+    Returns (cal, val_ws, val, test_ws, test): `cal` has one row per calibration window
+    (fold, unit, rul, pred, lo, hi); `val` and `test` map "pred" / "lo" / "hi" to arrays
+    of shape (n_points, N_FOLDS), one column per fold model, as CV+ needs.
+    """
     cfg = SELECTED[subset]
     cal, val_preds, test_preds = [], [], []
     val_ws = test_ws = None
@@ -75,12 +81,14 @@ def fit_folds(fit_df, val_df, test_df, subset, seed):
             m.fit(tr.X, tr.target, sample_weight=weight)
 
         def predict(X, models=models):
+            """Clipped predictions of the three models of this fold (models bound at definition)."""
             return {name: np.clip(m.predict(X), 0, cfg.cap) for name, m in models.items()}
 
         cal.append(pd.DataFrame({"fold": k, "unit": ca.unit[keep], "rul": ca.rul[keep],
                                  **{n: v for n, v in predict(ca.X[keep]).items()}}))
         val_preds.append(predict(va.X))
         test_preds.append(predict(te.X))
+        # Rebuilt by every fold's pipeline; the windows (unit, rul) are the same, only X differs.
         val_ws, test_ws = va, te
     stack = lambda preds, n: np.column_stack([p[n] for p in preds])          # noqa: E731
     val = {n: stack(val_preds, n) for n in ("pred", "lo", "hi")}
@@ -90,11 +98,14 @@ def fit_folds(fit_df, val_df, test_df, subset, seed):
 
 def intervals(cal: pd.DataFrame, base: dict, cap: int) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Lower and upper bound of every method for the points whose fold predictions are `base`."""
+    # Scores against the capped truth: the interval is for the quantity the model learns.
     y = np.minimum(cal.rul.to_numpy(float), cap)
     fold = cal.fold.to_numpy()
+    # Mean of the fold models: used to pick the band of a new point in CP-bins.
     point = base["pred"].mean(axis=1)
     abs_s = absolute_scores(y, cal.pred.to_numpy())
     out = {
+        # Uncalibrated reference: the fold models' quantiles, averaged.
         "QR": (base["lo"].mean(axis=1), base["hi"].mean(axis=1)),
         "CP": cv_plus(base["pred"], base["pred"], abs_s, fold),
         "CP-bins": cv_plus_binned(base["pred"], base["pred"], abs_s, fold,
@@ -106,6 +117,12 @@ def intervals(cal: pd.DataFrame, base: dict, cap: int) -> dict[str, tuple[np.nda
 
 
 def run_one(train, test, test_rul, subset, seed, modes: pd.Series | None) -> dict:
+    """Fit, calibrate and score all four methods for one subset and seed.
+
+    `modes` (FD003 only) labels each training engine HPC or fan, to report coverage per
+    fault mode. Validation metrics use windows with true RUL <= 150; test metrics use the
+    last window of every official test engine. Returns one JSON-ready record.
+    """
     t0 = time.time()
     cap = SELECTED[subset].cap
     units = np.random.default_rng(seed).permutation(train.unit.unique())   # same split as Phase 3
@@ -130,7 +147,9 @@ def run_one(train, test, test_rul, subset, seed, modes: pd.Series | None) -> dic
     for m in METHODS:
         lo, hi = val_iv[m]
         inside = (lo <= val_y) & (val_y <= hi)
+        # Coverage per engine: a 90 % average can hide engines that are almost never covered.
         per_engine = pd.Series(inside).groupby(val_unit).mean()
+        # "coverage" is against the capped truth; "coverage_raw" against the uncapped one.
         v = {**interval_metrics(val_y, lo, hi),
              "coverage_raw": float(np.mean((lo <= val_rul) & (val_rul <= hi))),
              "engine_coverage_mean": float(per_engine.mean()),
@@ -163,6 +182,7 @@ def infer_modes(data_dir: Path) -> pd.Series:
     norm, feats = {}, {}
     for s in ("FD001", "FD003"):
         tr = load_subset(data_dir, s)[0]
+        # k=1: plain global standardisation (both subsets have a single operating condition).
         reg = OperatingRegimes(k=1).fit(tr)
         std = pd.DataFrame(reg.std).T
         feats[s] = [c for c in SENSOR_COLS if (std[c] > 1e-4).all()]
@@ -172,6 +192,7 @@ def infer_modes(data_dir: Path) -> pd.Series:
 
 
 def run_all(a) -> None:
+    """Run every (subset, seed) not yet in runs.jsonl; each result is appended when it finishes."""
     out = a.out_dir / "runs.jsonl"
     a.out_dir.mkdir(parents=True, exist_ok=True)
     done = set()
@@ -198,11 +219,13 @@ def _engine_bootstrap(cover: np.ndarray, n_boot: int = 2000, seed: int = 0) -> t
     """95 % interval of the mean of a (seeds x engines) array, resampling engines."""
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, cover.shape[1], size=(n_boot, cover.shape[1]))
+    # cover[:, idx] is (seeds, n_boot, engines): a resampled engine keeps all its seeds.
     means = cover[:, idx].mean(axis=(0, 2))
     return float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))
 
 
 def report(a) -> None:
+    """Tables, the method selection, paired test comparisons and figures from runs.jsonl (paper section 5)."""
     import matplotlib.pyplot as plt
 
     runs = [json.loads(line) for line in (a.out_dir / "runs.jsonl").read_text().splitlines()]
@@ -320,6 +343,7 @@ def report(a) -> None:
 
 
 def main() -> None:
+    """Run the missing (subset, seed) pairs, then build the report."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=SUBSETS)
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])

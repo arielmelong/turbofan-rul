@@ -1,4 +1,11 @@
-"""Plot predicted against true RUL for every test engine (reports/predictions_*.csv)."""
+"""Plot predicted against true RUL for every test engine (reports/predictions_*.csv).
+
+Draws the v1.0 figure of the README (gradient boosting and 1D CNN on one subset,
+engines sorted by true RUL) from the CSV written by `rul.train`.
+
+Usage:
+    python scripts/plot_results.py [FD001]
+"""
 
 from __future__ import annotations
 
@@ -7,6 +14,7 @@ from pathlib import Path
 
 import matplotlib
 
+# Non-interactive backend, set before pyplot is imported: works on CI without a display.
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -15,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]  # project root: defaults work from a
 
 
 def main(subset: str = "FD001", reports: Path = ROOT / "reports") -> None:
-    df = pd.read_csv(reports / f"predictions_{subset}.csv").sort_values("true_rul").reset_index(drop=True)
+    """Write reports/predictions_<subset>.png; the dashed line marks the training cap of 125 cycles."""
+    df =pd.read_csv(reports / f"predictions_{subset}.csv").sort_values("true_rul").reset_index(drop=True)
     fig, ax = plt.subplots(figsize=(10, 4))
     x = range(len(df))
     ax.plot(x, df.true_rul, color="#222", lw=2, label="true RUL")

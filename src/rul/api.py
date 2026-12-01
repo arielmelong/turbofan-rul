@@ -10,6 +10,13 @@ Start locally:
 `RUL_MODEL_DIR` is the default subset. Every endpoint also takes `?subset=FD002`
 (or FD001, FD003, FD004), served from the sibling directory `models/FD002`, so one
 instance can serve all four. The browser demo (`rul.demo`) is mounted at `/`.
+
+Paper section 7. Endpoints: GET /health, POST /predict (one engine's full
+history -> RUL, interval, decision bound, ok / plan / replace) and POST
+/monitor/drift (a batch of fleet cycles -> PSI drift verdict).
+
+Note: FastAPI publishes the docstrings of route functions and of the pydantic
+models in the OpenAPI schema, so those carry ``#`` comments instead.
 """
 
 from __future__ import annotations
@@ -54,6 +61,8 @@ class Cycle(BaseModel):
                     "conditions (FD002, FD004), ignored otherwise")
 
 
+# Body of POST /predict: the whole history of one engine. Sensor names must
+# include those kept by the pipeline of the subset (extra keys are ignored).
 class PredictRequest(BaseModel):
     cycles: list[Cycle] = Field(..., min_length=1, max_length=MAX_PREDICT_CYCLES,
                                 description="All cycles of the engine since it entered service, "
@@ -70,6 +79,8 @@ class PredictRequest(BaseModel):
                                               "due within this many cycles")
 
 
+# All values in cycles. lower/upper are clipped to [0, rul_cap]; an upper bound at
+# the cap means "at least that much" (the model learns the capped RUL).
 class PredictResponse(BaseModel):
     rul: float = Field(..., description="Predicted remaining useful life (cycles, capped)")
     lower: float = Field(..., description="Lower bound of the prediction interval")
@@ -83,11 +94,14 @@ class PredictResponse(BaseModel):
     model: str
 
 
+# Body of POST /monitor/drift: a batch of cycles, from any number of engines.
+# Settings are required only when the monitor reads regime-standardised sensors (FD002/FD004).
 class DriftRequest(BaseModel):
     cycles: list[Cycle] = Field(..., min_length=1, max_length=MAX_DRIFT_CYCLES,
                                 description="Recent cycles, e.g. of several engines in the fleet")
 
 
+# Mirrors DriftMonitor.check(); psi holds the raw (unnormalised) value per sensor.
 class DriftResponse(BaseModel):
     drift_detected: bool
     score: float = Field(..., description="Largest PSI over all sensors, each divided by its normal level")
@@ -117,7 +131,9 @@ class Served:
     """Artifacts of one model directory."""
 
     def __init__(self, model_dir: Path):
+        """Load config, feature pipeline, interval table and model written by `rul.serve.save`."""
         self.cfg = json.loads((model_dir / "config.json").read_text())
+        # FileNotFoundError (not ValueError) so callers treat old artifacts like missing ones (503).
         if self.cfg.get("format") != FORMAT:
             raise FileNotFoundError(f"{model_dir} holds v1.0 artifacts; run `make models`")
         self.pipe = FeaturePipeline.from_dict(json.loads((model_dir / "pipeline.json").read_text()))
@@ -128,10 +144,13 @@ class Served:
 
     @property
     def name(self) -> str:
+        """Model name reported to clients, e.g. "GradientBoosting+features-FD001"."""
         return f"{self.cfg['model']}-{self.cfg['subset']}"
 
     def halfwidths(self, level: float) -> list[float]:
+        """Calibrated half-widths (cycles) per band of predicted RUL; 422 if `level` was not calibrated."""
         for key, q in self.interval["halfwidth"].items():
+            # Tolerance instead of string lookup: a client may send 0.9000000001 for 0.9.
             if abs(float(key) - level) < 1e-9:
                 return q
         raise HTTPException(422, f"level must be one of {self.levels}")
@@ -141,6 +160,7 @@ def model_dir(subset: str | None = None) -> Path:
     """MODEL_DIR, or its sibling directory of another subset."""
     if subset is None:
         return MODEL_DIR
+    # Whitelist check: `subset` becomes part of a file path, so no free-form values.
     if subset not in SUBSETS:
         raise HTTPException(422, f"subset must be one of {', '.join(SUBSETS)}")
     return MODEL_DIR.parent / subset
@@ -151,13 +171,17 @@ def load_artifacts(subset: str | None = None) -> Served:
     return _load(str(model_dir(subset)))
 
 
+# Cached by directory string (hashable), one entry per subset: artifacts are read
+# from disk once per process. A failed load raises and is therefore not cached.
 @lru_cache(maxsize=4)
 def _load(model_dir_str: str) -> Served:
+    """Load and cache the artifacts of one model directory."""
     return Served(Path(model_dir_str))
 
 
 @lru_cache(maxsize=4)
 def _load_monitor(model_dir_str: str) -> DriftMonitor:
+    """Load and cache the drift monitor of one model directory."""
     return DriftMonitor.load(Path(model_dir_str) / "drift_monitor.json")
 
 
@@ -166,6 +190,8 @@ app = FastAPI(title="Turbofan RUL", version=__version__,
                           "prediction interval and a maintenance recommendation.")
 
 
+# Missing artifacts give {"status": "no_model"} with HTTP 200, not an error: the
+# service itself is up, only the model has not been built yet.
 @app.get("/health")
 def health(subset: Subset | None = SUBSET_QUERY) -> dict:
     try:
@@ -189,7 +215,12 @@ def serve_frame(s: Served, df: pd.DataFrame) -> np.ndarray:
 
 
 def answer(s: Served, rul: float, level: float, lead_time: int, horizon: int) -> dict:
-    """Interval, decision bound and recommendation for one prediction."""
+    """Interval, decision bound and recommendation for one prediction.
+
+    `rul` is the clipped prediction in cycles. The interval uses the half-width of
+    the prediction's own band, clipped to [0, cap]; the decision bound always uses
+    the band closest to failure (q[0]) so the recommendation is monotone in `rul`.
+    """
     q, cap = s.halfwidths(level), s.cfg["rul_cap"]
     half = q[int(rul_bins(np.array([rul]), tuple(s.interval["edges"]))[0])]
     bound = decision_bound(rul, q[0])
@@ -198,6 +229,8 @@ def answer(s: Served, rul: float, level: float, lead_time: int, horizon: int) ->
             "recommendation": recommend(bound, lead_time, horizon), "lead_time": lead_time}
 
 
+# The request is one engine: its cycles are numbered 1..n and given unit id 1, then go
+# through the same FeaturePipeline.last_windows path as the test engines in the studies.
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest, subset: Subset | None = SUBSET_QUERY) -> PredictResponse:
     try:
@@ -217,10 +250,13 @@ def predict(req: PredictRequest, subset: Subset | None = SUBSET_QUERY) -> Predic
         df[SETTING_COLS] = pd.DataFrame(settings)[SETTING_COLS].to_numpy(float)
     else:
         df[SETTING_COLS] = 0.0
+    # Cycle numbers matter: the "age" feature is the cycle at the end of the window.
     df.insert(0, "cycle", np.arange(1, len(df) + 1))
     df.insert(0, "unit", 1)
 
     rul = float(serve_frame(s, df)[0])
+    # Report how much history the model actually read: only the last window,
+    # unless the age or baseline features depend on the earlier cycles too.
     whole_history = pipe.config.age or pipe.config.baseline_cycles > 0
     return PredictResponse(
         **answer(s, rul, level, req.lead_time, req.planning_horizon),

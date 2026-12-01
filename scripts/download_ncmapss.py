@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 URL = ("https://phm-datasets.s3.amazonaws.com/NASA/"
        "17.+Turbofan+Engine+Degradation+Simulation+Data+Set+2.zip")
 OUTER_SIZE = 15_760_443_389     # Content-Length of the archive (last modified 18 September 2022)
-CHUNK = 8 << 20
+CHUNK = 8 << 20                 # 8 MiB per HTTP range request
 THREADS = 12
 DOWNSAMPLE = 10                 # 1 Hz -> 0.1 Hz
 AUX = ["unit", "cycle", "Fc", "hs"]
@@ -53,11 +53,13 @@ UNREADABLE = {"N-CMAPSS_DS08d-010"}
 
 
 def _get(start: int, end: int, tries: int = 5) -> bytes:
+    """Bytes [start, end) of the archive by one HTTP range request, with exponential back-off retries."""
     for k in range(tries):
         try:
             req = urllib.request.Request(URL, headers={"Range": f"bytes={start}-{end - 1}"})
             with urllib.request.urlopen(req, timeout=120) as r:
                 data = r.read()
+            # A short read (dropped connection) counts as a failure and is retried.
             if len(data) == end - start:
                 return data
         except OSError:
@@ -72,10 +74,14 @@ def remote_bytes(start: int, end: int, threads: int = THREADS):
     with cf.ThreadPoolExecutor(threads) as ex:
         pending = {}
         it = iter(offsets)
+        # Keep at most 2 x threads chunks in flight: enough to saturate the link,
+        # bounded memory (about 200 MB at 8 MiB per chunk).
         for o in it:
             pending[o] = ex.submit(_get, o, min(o + CHUNK, end))
             if len(pending) >= 2 * threads:
                 break
+        # Yield strictly in order (the inflater needs a contiguous stream) and refill
+        # the window by one request for every chunk consumed.
         for o in offsets:
             data = pending.pop(o).result()
             nxt = next(it, None)
@@ -87,6 +93,8 @@ def remote_bytes(start: int, end: int, threads: int = THREADS):
 def outer_member() -> tuple[int, int]:
     """Start and compressed size of the inner archive inside the outer one."""
     head = _get(0, 4096)
+    # ZIP local file header: signature PK\x03\x04, 30 fixed bytes, then file name and extra field
+    # (their lengths are the two uint16 at offsets 26 and 28).
     assert head[:4] == b"PK\x03\x04"
     # first entry is the directory, the second the inner archive
     p = 30 + sum(struct.unpack("<HH", head[26:30]))
@@ -102,9 +110,12 @@ class Stream:
     """The inner archive, inflated from the outer stream, read forward only."""
 
     def __init__(self, start: int, end: int):
+        """Stream bytes start..end of the outer archive (compressed data of the inner one)."""
+        # wbits=-15: raw deflate data, as stored in a ZIP entry (no zlib header).
         self.src, self.z, self.buf, self.done = remote_bytes(start, end), zlib.decompressobj(-15), b"", 0
 
     def _fill(self, n: int) -> None:
+        """Inflate more input until at least `n` bytes are buffered or the input ends."""
         while len(self.buf) < n:
             chunk = next(self.src, None)
             if chunk is None:
@@ -113,6 +124,7 @@ class Stream:
             self.done += len(chunk)
 
     def read(self, n: int) -> bytes:
+        """Next `n` bytes of the inner archive (fewer only at its end)."""
         self._fill(n)
         out, self.buf = self.buf[:n], self.buf[n:]
         return out
@@ -129,10 +141,18 @@ class Stream:
 
 
 def keep_rows(a: np.ndarray, prev: tuple, pos: int) -> tuple[np.ndarray, tuple, int]:
-    """Rows at 0, 10, 20... seconds into each flight; `prev`/`pos` carry the flight across blocks."""
+    """Rows at 0, 10, 20... seconds into each flight; `prev`/`pos` carry the flight across blocks.
+
+    `a` holds the auxiliary columns (unit, cycle, ...) of one block of rows. Returns the
+    boolean mask of rows to keep, the flight key of the last row and the position the
+    next block starts at within that flight.
+    """
+    # One key per flight (unit, cycle); a flight starts where the key changes.
     key = a[:, 0] * 100_000 + a[:, 1]
     start = np.r_[key[0] != prev, key[1:] != key[:-1]]
     idx = np.arange(len(a))
+    # Row index of the latest flight start, carried forward with a running maximum;
+    # the row's second within its flight is then its distance to that start.
     base = np.where(start, idx, np.iinfo(np.int64).min)
     base[0] = 0 if start[0] else -pos                  # a flight that began in the previous block
     sec = idx - np.maximum.accumulate(base)
@@ -140,11 +160,18 @@ def keep_rows(a: np.ndarray, prev: tuple, pos: int) -> tuple[np.ndarray, tuple, 
 
 
 def reduce(h5_path: Path, block: int = 400_000) -> pd.DataFrame:
-    """Read the HDF5 file in blocks of rows (the laptop has little free memory)."""
+    """Read the HDF5 file in blocks of rows (the laptop has little free memory).
+
+    Returns the kept rows of the dev and test splits with the columns listed in the
+    module docstring. Integer columns are stored as int16 and floats as float32 to
+    keep the Parquet files small.
+    """
+    # Imported lazily: h5py is only needed by this download script.
     import h5py
 
     parts = []
     with h5py.File(h5_path, "r") as f:
+        # Column names of W (conditions), X_s (sensors) and T (health parameters), stored as bytes.
         names = {k: [s.decode() if isinstance(s, bytes) else str(s) for s in np.array(f[f"{k}_var"]).ravel()]
                  for k in ("W", "X_s", "T")}
         for split in ("dev", "test"):
@@ -166,6 +193,7 @@ def reduce(h5_path: Path, block: int = 400_000) -> pd.DataFrame:
 
 
 def main() -> None:
+    """Walk the inner archive entry by entry: verify, reduce and save each HDF5 file, then delete it."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out-dir", type=Path, default=ROOT / "data" / "ncmapss")
     p.add_argument("--until", default=None, help="stop after this data set, e.g. DS02")
@@ -173,6 +201,7 @@ def main() -> None:
     a.out_dir.mkdir(parents=True, exist_ok=True)
     s = Stream(*outer_member())
     t0 = time.time()
+    # Forward-only parse of local file headers; the central directory at the end is never needed.
     while True:
         head = s.read(30)
         if head[:4] != b"PK\x03\x04":            # central directory: no more files
@@ -182,15 +211,18 @@ def main() -> None:
         n, m = struct.unpack("<HH", head[26:30])
         name = s.read(n).decode()
         s.read(m)
+        # Bit 3: sizes and CRC come after the data, so `comp` would be unknown here.
         if flags & 8:
             raise SystemExit(f"{name}: data descriptors are not supported")
         stem = Path(name).stem
         if not name.endswith(".h5"):
+            # Skip other entries (directories, documents) by consuming their bytes.
             for _ in s.chunks(comp):
                 pass
             continue
         out = a.out_dir / f"{stem}.parquet"
         tmp = a.out_dir / f"{stem}.h5.part"
+        # Method 8 = deflate; anything else is treated as stored (uncompressed).
         inflate, got = zlib.decompressobj(-15) if method == 8 else None, 0
         check = 0
         with open(tmp, "wb") as fh:

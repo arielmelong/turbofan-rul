@@ -50,6 +50,11 @@ CONFIGS = {
 
 
 def main() -> None:
+    """Run every requested configuration per subset; write OOF predictions and reports/cv/cv_study.json.
+
+    Paper section 3 (feature selection). Results are appended per subset, so the study can be
+    resumed or extended with new configurations without recomputing the old ones.
+    """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=["FD001", "FD002", "FD003", "FD004"])
     p.add_argument("--configs", nargs="+", default=[*CONFIGS, "selected"])
@@ -69,16 +74,19 @@ def main() -> None:
                             "configs": {k: v.to_dict() for k, v in CONFIGS.items()},
                             "selected": {k: v.to_dict() for k, v in SELECTED.items()}}
 
+    # threadpool_limits(None) leaves the thread count unchanged.
     with threadpool_limits(a.threads):
         for subset in a.subsets:
             train = read_split(a.data_dir / f"train_{subset}.txt")
+            # One OOF file per subset, one pred_<config> column per configuration, all on the same rows.
             oof_path = a.out_dir / f"oof_{subset}.csv.gz"
             oof = pd.read_csv(oof_path) if oof_path.exists() and not a.no_oof else None
             for name in a.configs:
                 if name == "regime_history" and count_regimes(train) == 1:
                     continue
                 cfg = SELECTED[subset] if name == "selected" else CONFIGS[name]
-                same = [k for k, v in CONFIGS.items() if v == cfg and oof is not None and f"pred_{k}" in oof]
+                # E.g. "selected" on FD001 equals "default": reuse its predictions instead of refitting.
+                same =[k for k, v in CONFIGS.items() if v == cfg and oof is not None and f"pred_{k}" in oof]
                 t0 = time.time()
                 if same:                                     # identical configuration already run: reuse it
                     res = oof[["unit", "cycle"]].assign(pred=oof[f"pred_{same[0]}"])
@@ -86,6 +94,7 @@ def main() -> None:
                     res = cross_val_predict(train, cfg, seed=a.seed)
                 if oof is None:
                     oof = res[["fold", "unit", "cycle", "rul"]].copy()
+                # Paired comparison needs the same windows in the same order in every column.
                 assert np.array_equal(oof[["unit", "cycle"]].to_numpy(), res[["unit", "cycle"]].to_numpy())
                 oof[f"pred_{name}"] = res["pred"].round(3)
                 if not a.no_oof:
@@ -104,6 +113,8 @@ def summarise(oof: pd.DataFrame, n_boot: int, seed: int) -> dict:
     sub = oof[m]
     out = {}
     for name in names:
+        # Engines are resampled (groups=unit), not windows; same seed for every configuration,
+        # so all differences are computed on the same resampled engines.
         res = cluster_bootstrap_rmse(sub.rul, sub["pred_default"], sub[f"pred_{name}"], groups=sub.unit,
                                      n_boot=n_boot, seed=seed)
         out[name] = {**validation_metrics(oof, f"pred_{name}"), "vs_default": res["diff"]}
@@ -113,7 +124,9 @@ def summarise(oof: pd.DataFrame, n_boot: int, seed: int) -> dict:
 
 
 def print_table(summary: dict) -> None:
+    """Console table: RMSE per configuration and its change against the default, flagged by the rule."""
     for subset, res in summary.items():
+        # Keys starting with "_" hold metadata (the protocol), not a subset.
         if subset.startswith("_"):
             continue
         print(f"\n{subset}  (validation RMSE on windows with true RUL <= {MAX_EVAL_RUL}; "

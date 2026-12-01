@@ -37,6 +37,7 @@ IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")
 
 
 def check_models() -> None:
+    """Stop with a clear message if the served artifacts of any subset are missing."""
     missing = [s for s in SUBSETS if not (ROOT / "models" / s / "config.json").exists()]
     if missing:
         raise SystemExit(f"served models missing for {', '.join(missing)}: run `make models`")
@@ -59,6 +60,7 @@ def stage_static(target: Path, site: Path | None) -> None:
         import importlib.util
 
         check_models()
+        # scripts/ is not a package, so the builder is loaded from its file path.
         path = ROOT / "scripts" / "build_static_demo.py"
         spec = importlib.util.spec_from_file_location("build_static_demo", path)
         builder = importlib.util.module_from_spec(spec)
@@ -74,6 +76,7 @@ def stage_static(target: Path, site: Path | None) -> None:
 
 
 def main() -> None:
+    """Stage the files in a temporary directory, then create or update the Space and upload them."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--space", help="Space id, <user or organisation>/<name>")
     p.add_argument("--static", action="store_true", help="the free static demo instead of the Docker API")
@@ -95,6 +98,7 @@ def main() -> None:
     if a.dry_run:
         return
 
+    # Imported only for a real upload: huggingface_hub is an optional dependency ([deploy]).
     from huggingface_hub import HfApi
 
     api = HfApi()

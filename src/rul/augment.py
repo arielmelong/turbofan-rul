@@ -26,6 +26,8 @@ How each model family uses them:
 
 The protocol is that of Phase 3 (`rul.benchmark`): same 80 / 20 split by engine,
 same seeds, same thinning; the official test set is scored once per run.
+
+Paper appendix A. Driven by ``scripts/augmentation_study.py``.
 """
 
 from __future__ import annotations
@@ -62,15 +64,22 @@ class Variation:
 def measure_variation(ws: WindowSet) -> Variation:
     """Measure both noise levels on training windows (all windows, not thinned)."""
     w = ws.windows.astype(np.float64)
+    # For white noise of variance s², a first difference has variance 2 s²; differencing
+    # also removes the slow degradation trend, which would otherwise count as noise.
     diffs = np.diff(w, axis=1).reshape(-1, w.shape[2])
     noise = diffs.std(axis=0) / np.sqrt(2)
+    # idxmin returns positions in ws (Series index 0..n-1), not cycles.
     first = pd.Series(ws.cycle).groupby(ws.unit).idxmin().to_numpy()   # window ending at cycle 30
     level = w[first].mean(axis=1).std(axis=0, ddof=1)
     return Variation(noise.astype(np.float32), level.astype(np.float32))
 
 
 def make_augment(kind: str, variation: Variation, seed: int) -> Augment | None:
-    """Return `augment(x, y) -> (x, y)` for windows x (n, window, sensors), or None for "none"."""
+    """Return `augment(x, y) -> (x, y)` for windows x (n, window, sensors), or None for "none".
+
+    The closure keeps one random generator, so every call (every mini-batch or
+    offline copy) draws fresh noise while the whole run stays reproducible from `seed`.
+    """
     if kind not in AUGMENTATIONS:
         raise ValueError(f"unknown augmentation {kind!r}; choose from {AUGMENTATIONS}")
     if kind == "none":
@@ -81,14 +90,17 @@ def make_augment(kind: str, variation: Variation, seed: int) -> Augment | None:
         sd = JITTER_SCALE * variation.noise_std
 
         def augment(x, y):
+            """Independent noise on every cycle and sensor; the target is unchanged."""
             return (x + rng.normal(size=x.shape) * sd).astype(np.float32), y
     elif kind == "offset":
         sd = OFFSET_SCALE * variation.level_std
 
         def augment(x, y):
+            """One shift per window and sensor (broadcast over the time axis); the target is unchanged."""
             return (x + rng.normal(size=(len(x), 1, x.shape[2])) * sd).astype(np.float32), y
     else:
         def augment(x, y):
+            """Mixup: each window is blended with a random partner from the same batch, targets alike."""
             lam = rng.beta(MIXUP_ALPHA, MIXUP_ALPHA, size=len(x))
             j = rng.permutation(len(x))
             xm = lam[:, None, None] * x + (1 - lam[:, None, None]) * x[j]
@@ -114,6 +126,8 @@ def fit_gb(split: Split, seed: int, kind: str, variation: Variation) -> Callable
     X, y = tr.X, tr.target
     augment = make_augment(kind, variation, seed)
     if augment is not None:
+        # Augment the raw windows, then summarise: the noise must pass through the
+        # same feature extraction as real data.
         windows, y = augment_offline(tr.windows, tr.target, augment)
         X = window_features(windows)
     model = make_baseline(seed).fit(X, y)

@@ -5,6 +5,9 @@ ranked inside every block; the Friedman test asks whether the average ranks
 differ at all, and pairwise Wilcoxon signed-rank tests with Holm's correction
 say which pairs differ. The critical-difference diagram draws the average ranks
 and joins models that are not significantly different.
+
+Used for the model ranking of RQ1 (paper section 4), the augmentation tests of
+RQ4 (appendix A, Holm correction) and the N-CMAPSS ranking of RQ6 (appendix C).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ def average_ranks(scores: pd.DataFrame, lower_is_better: bool = True) -> pd.Seri
 
 
 def friedman(scores: pd.DataFrame) -> dict:
+    """Friedman test that all models have the same average rank (one row per block, one column per model)."""
     stat, p = stats.friedmanchisquare(*(scores[c].to_numpy() for c in scores.columns))
     return {"statistic": float(stat), "p_value": float(p),
             "n_blocks": len(scores), "n_models": scores.shape[1]}
@@ -32,6 +36,8 @@ def holm(p_values) -> np.ndarray:
     """Holm-Bonferroni adjusted p-values (step-down, monotone, capped at 1)."""
     p = np.asarray(p_values, dtype=float)
     order = np.argsort(p)
+    # The i-th smallest p-value (0-based) is multiplied by (m - i); the running
+    # maximum enforces that adjusted p-values never decrease along the sorted order.
     adj = np.maximum.accumulate((len(p) - np.arange(len(p))) * p[order])
     out = np.empty_like(p)
     out[order] = np.minimum(adj, 1.0)
@@ -46,6 +52,8 @@ def pairwise_wilcoxon(scores: pd.DataFrame, alpha: float = 0.05) -> pd.DataFrame
     rows = []
     for a, b in combinations(scores.columns, 2):
         d = scores[a] - scores[b]
+        # scipy's wilcoxon fails when every difference is zero; identical models get p = 1.
+        # zero_method="pratt" keeps zero differences in the ranking instead of dropping them.
         p = 1.0 if np.allclose(d, 0) else float(stats.wilcoxon(d, zero_method="pratt").pvalue)
         rows.append({"a": a, "b": b, "median_diff": float(d.median()), "a_wins": int((d < 0).sum()),
                      "b_wins": int((d > 0).sum()), "p_value": p})
@@ -62,6 +70,7 @@ def cliques(ranks: pd.Series, pairwise: pd.DataFrame) -> list[list[str]]:
     runs = []
     for i in range(len(names)):
         j = i
+        # Extend the run while the next model differs significantly from none of its members.
         while j + 1 < len(names) and not any(frozenset((m, names[j + 1])) in sig for m in names[i:j + 1]):
             j += 1
         if j > i:
@@ -71,7 +80,12 @@ def cliques(ranks: pd.Series, pairwise: pd.DataFrame) -> list[list[str]]:
 
 
 def plot_critical_difference(ranks: pd.Series, groups: list[list[str]], ax=None, title: str | None = None):
-    """Average ranks on an axis (best on the left); a bar joins models that do not differ."""
+    """Average ranks on an axis (best on the left); a bar joins models that do not differ.
+
+    `ranks` comes from `average_ranks`, `groups` from `cliques`. The better half of
+    the models is labelled on the left, the rest on the right. Returns the axis.
+    """
+    # Imported here so that the API and tests do not need matplotlib.
     import matplotlib.pyplot as plt
 
     k = len(ranks)

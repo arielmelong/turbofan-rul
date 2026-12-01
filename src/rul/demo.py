@@ -9,6 +9,9 @@ the selected cycles to `/predict` itself and show the raw answer.
 The test files are read from `RUL_DEMO_DATA` (default `data/raw`, filled by
 `python scripts/download_data.py`). Without them the API works as before and the
 demo routes answer 503.
+
+Paper section 7. The docstrings of the route functions below appear in the
+OpenAPI schema; implementation notes are kept in comments.
 """
 
 from __future__ import annotations
@@ -42,13 +45,16 @@ def test_engines(subset: str) -> tuple[pd.DataFrame, np.ndarray]:
 
 
 def _engine(subset: str, engine: int) -> tuple[pd.DataFrame, float]:
+    """Raw cycles of one test engine and its true RUL at the last recorded cycle (404 if unknown)."""
     test, true_rul = test_engines(subset)
     df = test[test.unit == engine]
     if df.empty:
         raise HTTPException(404, f"{subset} has no test engine {engine}")
+    # RUL_FD00x.txt has one line per engine, in unit order 1..N.
     return df.reset_index(drop=True), float(true_rul[engine - 1])
 
 
+# The single-page demo, shipped inside the package (src/rul/static/demo.html).
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def page() -> str:
     return (files("rul") / "static" / "demo.html").read_text(encoding="utf-8")
@@ -74,6 +80,11 @@ def engine_cycles(subset: api.Subset = SUBSET, engine: int = ENGINE) -> dict:
 
 @lru_cache(maxsize=256)
 def _trajectory(subset: str, engine: int) -> dict:
+    """Prediction, interval, bound and recommendation after every cycle of one test engine (cached).
+
+    Lists are aligned by cycle 1..n. The true RUL after cycle k is the official
+    RUL at the last cycle plus the n - k cycles still recorded after k.
+    """
     s = api.load_artifacts(subset)
     df, true_end = _engine(subset, engine)
     n = len(df)
@@ -82,6 +93,7 @@ def _trajectory(subset: str, engine: int) -> dict:
     prefixes = df.iloc[rows].reset_index(drop=True)
     prefixes["unit"] = np.repeat(np.arange(1, n + 1), np.arange(1, n + 1))
     pred = api.serve_frame(s, prefixes)
+    # Default level and lead time of the subset, and the same 'plan' horizon as POST /predict.
     level, lead = s.cfg["default_level"], s.cfg["default_lead_time"]
     out = [api.answer(s, float(r), level, lead, 2 * lead) for r in pred]
     return {"subset": subset, "engine": engine, "model": s.name, "level": level, "lead_time": lead,

@@ -23,6 +23,7 @@ def check(metrics: dict, limits: dict, models: list[str]) -> list[str]:
     failures = []
     for model in models:
         test = metrics[model]["test"]
+        # Limits are named "<metric>_max" (e.g. rmse_max) and are upper bounds on test metrics.
         for key, limit in limits.get(model, {}).items():
             metric = key.removesuffix("_max")
             value = test[metric]
@@ -32,6 +33,7 @@ def check(metrics: dict, limits: dict, models: list[str]) -> list[str]:
 
 
 def main() -> None:
+    """Read reports/metrics_<subset>.json (written by `rul.train`), compare, exit 1 on failure."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--subset", default="FD001")
     p.add_argument("--models", nargs="+", default=["baseline", "cnn"])

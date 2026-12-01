@@ -22,6 +22,9 @@ In the C-MAPSS layout the 14 residuals are ``s_1`` to ``s_14``, ``s_15`` to
 ``s_21`` are constant zero (dropped by the pipeline like the constant C-MAPSS
 sensors) and the settings are zero (one regime). Engines get a global id,
 ``100 * data set number + unit``, with DS08a/c/d numbered 8, 9, 10.
+
+Paper appendix C. Driven by ``scripts/ncmapss_study.py``. Time is counted in
+flights, not cycles: one N-CMAPSS "cycle" is one flight.
 """
 
 from __future__ import annotations
@@ -53,8 +56,13 @@ def dataset_key(path: Path) -> str:
 
 
 def poly_terms(w: np.ndarray, degree: int = MAX_DEGREE) -> np.ndarray:
-    """1, then all monomials of the scaled conditions, ordered by degree."""
-    z = (w - np.array([CENTER[c] for c in CONDITIONS])) / np.array([SCALE[c] for c in CONDITIONS])
+    """1, then all monomials of the scaled conditions, ordered by degree.
+
+    `w` is (n, 4) in the order of CONDITIONS. Because terms are ordered by degree,
+    the terms of a lower degree are a prefix of these columns (see ConditionModel._cols).
+    """
+    # Centred and scaled first, so high powers stay well conditioned.
+    z =(w - np.array([CENTER[c] for c in CONDITIONS])) / np.array([SCALE[c] for c in CONDITIONS])
     cols = [np.ones(len(z))]
     for d in range(1, degree + 1):
         for combo in combinations_with_replacement(range(z.shape[1]), d):
@@ -63,10 +71,12 @@ def poly_terms(w: np.ndarray, degree: int = MAX_DEGREE) -> np.ndarray:
 
 
 def n_terms(degree: int) -> int:
+    """Number of polynomial terms up to `degree`, constant included (C(4 + degree, degree))."""
     return len(list(_monomials(degree)))
 
 
 def _monomials(degree: int):
+    """Exponent tuples in the same order as the columns of `poly_terms` (() is the constant)."""
     yield ()
     for d in range(1, degree + 1):
         yield from combinations_with_replacement(range(len(CONDITIONS)), d)
@@ -91,12 +101,15 @@ class FlightStats:
     count: np.ndarray            # (E,) healthy samples
 
     def save(self, path: Path) -> None:
+        """Write everything to one compressed .npz; flight columns are stored as arrays prefixed "f_"."""
         np.savez_compressed(path, mean_terms=self.mean_terms, mean_x=self.mean_x, engines=self.engines,
                             gram=self.gram, cross=self.cross, sq=self.sq, count=self.count,
                             **{f"f_{c}": _column(self.flights[c]) for c in self.flights})
 
     @classmethod
     def load(cls, path: Path) -> FlightStats:
+        """Read a file written by `save`."""
+        # allow_pickle=False: the cache file can then never execute code when loaded.
         z = np.load(path, allow_pickle=False)
         flights = pd.DataFrame({k[2:]: z[k] for k in z.files if k.startswith("f_")})
         return cls(flights, z["mean_terms"], z["mean_x"], z["engines"], z["gram"], z["cross"],
@@ -104,7 +117,13 @@ class FlightStats:
 
 
 def flight_stats(paths: list[Path], degree: int = MAX_DEGREE, batch_rows: int = 200_000) -> FlightStats:
-    """One pass over the reduced files, in batches of rows (little memory)."""
+    """One pass over the reduced files, in batches of rows (little memory).
+
+    `paths` are the per-data-set parquet files written by scripts/download_ncmapss.py
+    (one row per sample, with split, unit, cycle, Fc, hs, RUL, conditions and sensors).
+    Flights are returned sorted by global unit id, then cycle (flight number).
+    """
+    # Imported lazily: pyarrow is only needed to rebuild the statistics from the raw files.
     import pyarrow.parquet as pq
 
     P, S = n_terms(degree), len(SENSORS)
@@ -122,17 +141,21 @@ def flight_stats(paths: list[Path], degree: int = MAX_DEGREE, batch_rows: int = 
             phi = poly_terms(b[CONDITIONS].to_numpy(float), degree)
             x = b[SENSORS].to_numpy(float)
             hs = b.hs.to_numpy(int)
+            # One integer key per flight (assumes fewer than 10,000 flights per engine);
+            # `cut` marks where consecutive samples switch flight inside this batch.
             key = unit * 10_000 + cycle
             cut = np.flatnonzero(np.r_[True, key[1:] != key[:-1], True])
             for lo, hi in zip(cut[:-1], cut[1:], strict=True):
                 f = (int(unit[lo]), int(cycle[lo]))
                 ph, xx = phi[lo:hi], x[lo:hi]
+                # A flight split across two row batches accumulates into the same entry.
                 a = acc.setdefault(f, [0, np.zeros(P), np.zeros(S), True, int(b.Fc.iat[lo]),
                                        float(b.RUL.iat[lo]), str(b.split.iat[lo])])
                 a[0] += hi - lo
                 a[1] += ph.sum(0)
                 a[2] += xx.sum(0)
                 a[3] &= bool((hs[lo:hi] == 1).all())
+                # Only healthy samples (hs == 1) feed the condition model's normal equations.
                 h = hs[lo:hi] == 1
                 if h.any():
                     e = eng.setdefault(f[0], [np.zeros((P, P)), np.zeros((P, S)), np.zeros(S), 0])
@@ -162,13 +185,22 @@ class ConditionModel:
     coef: np.ndarray | None = None
 
     def _cols(self) -> np.ndarray:
+        """Columns of the MAX_DEGREE statistics that belong to this model's degree (a prefix)."""
         return np.arange(n_terms(self.degree))
 
     def fit(self, stats: FlightStats, units) -> ConditionModel:
+        """Fit on the healthy samples of `units` (global ids) only, from the per-engine sums.
+
+        Pass the fitting engines of a fold, never the held-out ones, so the
+        residuals of held-out engines carry no information about themselves.
+        """
         sel = np.isin(stats.engines, np.asarray(units))
         c = self._cols()
+        # Normal equations: (G + lam I) coef = C, with G = sum phi phi^T and C = sum phi x^T.
         G = stats.gram[sel].sum(0)[np.ix_(c, c)]
         C = stats.cross[sel].sum(0)[c]
+        # Ridge scaled to the Gram matrix, so `ridge` is unit-free. The constant term is
+        # penalised too; at 1e-6 the effect is negligible.
         lam = self.ridge * np.trace(G) / len(c)
         self.coef = np.linalg.solve(G + lam * np.eye(len(c)), C)
         return self
@@ -181,17 +213,23 @@ class ConditionModel:
         C = stats.cross[sel].sum(0)[c]
         n = stats.count[sel].sum()
         sx = stats.cross[sel].sum(0)[0]                       # the first term is the constant 1
-        sse = stats.sq[sel].sum(0) - 2 * np.einsum("ps,ps->s", b, C) + np.einsum("ps,pq,qs->s", b, G, b)
+        # Expanded sum of (x - phi b)^2 = sum x^2 - 2 b.C + b^T G b, per sensor.
+        sse =stats.sq[sel].sum(0) - 2 * np.einsum("ps,ps->s", b, C) + np.einsum("ps,pq,qs->s", b, G, b)
         sst = stats.sq[sel].sum(0) - sx ** 2 / n
         return 1 - sse / sst
 
     def residuals(self, stats: FlightStats) -> np.ndarray:
         """Mean residual of every flight, (F, S)."""
+        # The model is linear in the terms, so mean(x - phi b) = mean(x) - mean(phi) b.
         return stats.mean_x - stats.mean_terms[:, self._cols()] @ self.coef
 
 
 def cmapss_frame(stats: FlightStats, residuals: np.ndarray, mask: np.ndarray | None = None) -> pd.DataFrame:
-    """Flights in the C-MAPSS column layout (unit, cycle, settings, s_1..s_21)."""
+    """Flights in the C-MAPSS column layout (unit, cycle, settings, s_1..s_21).
+
+    The result goes straight into `rul.pipeline.FeaturePipeline`: settings are all
+    zero (one regime) and s_15..s_21 are zero, so the pipeline drops them.
+    """
     f = stats.flights if mask is None else stats.flights[mask]
     r = residuals if mask is None else residuals[mask]
     out = pd.DataFrame({"unit": f.unit.to_numpy(), "cycle": f.cycle.to_numpy()})

@@ -23,6 +23,12 @@ Usage:
     python -m rul.serve --subsets FD001 FD002 FD003 FD004
 """
 
+# Paper section 7 ("From study to service"). The docstring above doubles as the
+# --help text, so extra notes live in comments. Output per subset, in
+# models/<subset>/: model.joblib, pipeline.json, interval.json, config.json and
+# drift_monitor.json, all read by rul.api. rul.shifts (RQ5) reuses fit_model and
+# calibrate to rebuild the served model on its own folds.
+
 from __future__ import annotations
 
 import argparse
@@ -54,11 +60,16 @@ MONITOR_SEED = 42               # the seed of v1.0 (rul.train): notebook 03 and 
 
 
 def level_key(level: float) -> str:
+    """JSON key of a coverage level: 0.9 -> "0.9", 0.995 -> "0.995" (no float noise)."""
     return f"{level:g}"
 
 
 def fit_model(train: pd.DataFrame, config: FeatureConfig, seed: int):
-    """Feature pipeline and gradient boosting fitted on the given engines."""
+    """Feature pipeline and gradient boosting fitted on the given engines.
+
+    The model is trained on every TRAIN_STRIDE-th window per engine, as in the studies,
+    so the served model is the one that was evaluated.
+    """
     pipe = FeaturePipeline(config, seed).fit(train)
     tr = thin(pipe.train_windows(train), TRAIN_STRIDE)
     # sample_weight slows histogram boosting down a lot, even with all-ones weights
@@ -77,11 +88,17 @@ def served_monitor(train: pd.DataFrame, pipe: FeaturePipeline, seed: int = MONIT
 
 def out_of_fold(train: pd.DataFrame, config: FeatureConfig, seed: int,
                 n_folds: int = N_FOLDS) -> pd.DataFrame:
-    """Prediction for every window of every training engine by a model that never saw the engine."""
+    """Prediction for every window of every training engine by a model that never saw the engine.
+
+    Same as `rul.cv.cross_val_predict`, but with the served training recipe
+    (`fit_model`, thinned windows). Held-out engines keep all their windows.
+    Predictions are clipped to [0, cap].
+    """
     parts = []
     for k, held in enumerate(engine_folds(train.unit.unique(), n_folds, seed)):
         is_held = train.unit.isin(held)
         pipe, model = fit_model(train[~is_held], config, seed)
+        # Features of the held-out engines use the pipeline fitted without them (no leakage).
         va = pipe.train_windows(train[is_held])
         parts.append(pd.DataFrame({"fold": k, "unit": va.unit, "cycle": va.cycle, "rul": va.rul,
                                    "pred": np.clip(model.predict(va.X), 0, config.cap)}))
@@ -90,9 +107,20 @@ def out_of_fold(train: pd.DataFrame, config: FeatureConfig, seed: int,
 
 def calibrate(pred: np.ndarray, rul: np.ndarray, cap: float, levels=LEVELS,
               edges=BAND_EDGES, max_rul: float = MAX_EVAL_RUL) -> dict:
-    """CP-bins half-width per level and band from out-of-fold predictions."""
+    """CP-bins half-width per level and band from out-of-fold predictions.
+
+    `pred` and `rul` are per window, in cycles (`rul` uncapped). Returns the dict
+    saved as interval.json: ``halfwidth[level_key(level)]`` is a list with one
+    half-width per band of predicted RUL (<50, 50-100, >=100). The served
+    interval is [pred - h, pred + h] clipped to [0, cap], h of the prediction's band.
+    Raises ValueError if a band has too few windows for a finite quantile.
+    """
+    # Windows with true RUL <= 150 only, the same population as the validation metrics
+    # (cv.MAX_EVAL_RUL): test engines hardly contain younger windows.
     keep = rul <= max_rul
+    # Scores against the *capped* truth: the interval covers the quantity the model learns.
     pred, scores = pred[keep], np.abs(np.minimum(rul[keep], cap) - pred[keep])
+    # Bands are assigned on the prediction, which is all that is known at serving time.
     band = rul_bins(pred, edges)
     n_bands = len(edges) + 1
     halfwidth = {}
@@ -130,12 +158,18 @@ def save(model_dir: Path, subset: str, pipe: FeaturePipeline, model, interval: d
 
 
 def build(subset: str, data_dir: Path, out_dir: Path, seed: int = 0) -> dict:
+    """Calibrate on out-of-fold predictions, fit the final model on all training engines, save.
+
+    Only the training file of `subset` is read. Returns a summary for the console.
+    """
+    # [0]: training frame only; the test set plays no part in building the service.
     train = load_subset(data_dir, subset)[0]
     config = SELECTED[subset]
     t0 = time.time()
     oof = out_of_fold(train, config, seed)
     interval = calibrate(oof.pred.to_numpy(), oof.rul.to_numpy(float), config.cap)
     validation = validation_metrics(oof)
+    # The final model sees every training engine; the fold models only served calibration.
     pipe, model = fit_model(train, config, seed)
     monitor = served_monitor(train, pipe)
     save(out_dir / subset, subset, pipe, model, interval, monitor, DEFAULT_LEVEL[subset], validation)
@@ -144,6 +178,7 @@ def build(subset: str, data_dir: Path, out_dir: Path, seed: int = 0) -> dict:
 
 
 def main() -> None:
+    """Command-line entry point: build the artifacts of the requested subsets."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=list(SELECTED))
     p.add_argument("--data-dir", type=Path, default=Path("data/raw"))

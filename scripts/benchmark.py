@@ -37,12 +37,13 @@ from rul.stats import average_ranks, cliques, friedman, pairwise_wilcoxon, plot_
 
 ROOT = Path(__file__).resolve().parents[1]
 SUBSETS = ["FD001", "FD002", "FD003", "FD004"]
-REFERENCE = "GB+features"
+REFERENCE = "GB+features"         # every other model is compared with the served model's recipe
 CD_PLOTS = {"test_rmse": ("Test RMSE", "critical_difference.png"),
             "test_rmse_capped": ("Test RMSE, truth capped at 125", "critical_difference_capped.png")}
 
 
 def main() -> None:
+    """Run the missing (subset, seed, model) combinations, then write the report (paper section 4)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--subsets", nargs="+", default=SUBSETS)
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
@@ -55,6 +56,8 @@ def main() -> None:
     a.out_dir.mkdir(parents=True, exist_ok=True)
     runs_path = a.out_dir / "runs.jsonl"
     if not a.report:
+        # torch has its own thread pool; threadpool_limits caps the BLAS / OpenMP pools
+        # used by scikit-learn and numpy (None leaves them unchanged).
         if a.threads:
             torch.set_num_threads(a.threads)
         with threadpool_limits(a.threads):
@@ -63,7 +66,8 @@ def main() -> None:
 
 
 def run_all(a, runs_path: Path) -> None:
-    done = {(r["subset"], r["seed"], r["model"]) for r in read_runs(runs_path)}
+    """Fit and score every requested run not yet in runs.jsonl; each run is appended when it finishes."""
+    done ={(r["subset"], r["seed"], r["model"]) for r in read_runs(runs_path)}
     for seed in a.seeds:                    # seed outermost: every finished seed adds complete blocks
         for subset in a.subsets:
             train = read_split(a.data_dir / f"train_{subset}.txt")
@@ -72,7 +76,9 @@ def run_all(a, runs_path: Path) -> None:
             todo = [m for m in a.models if (subset, seed, m) not in done]
             if not todo:
                 continue
+            # One split per (subset, seed), shared by all models: their scores are paired.
             split = make_split(train, test, subset, seed)
+            # Predictions are matched to RUL_*.txt by position: engines must be 1..N in order.
             assert np.array_equal(split.test["default"].unit, np.arange(1, len(test_rul) + 1))
             results: dict[str, dict] = {}
             for model in todo:
@@ -89,12 +95,14 @@ def run_all(a, runs_path: Path) -> None:
 
 
 def read_runs(path: Path) -> list[dict]:
+    """All runs recorded so far (one JSON object per line); empty if the file does not exist."""
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def report(runs_path: Path, out_dir: Path, data_dir: Path) -> None:
+    """Write runs.csv, test_predictions.csv, summary.json and the critical-difference plots."""
     runs = read_runs(runs_path)
     if not runs:
         print("no runs yet")
@@ -120,7 +128,9 @@ def report(runs_path: Path, out_dir: Path, data_dir: Path) -> None:
     # have more life left), so the ranking is reported for both conventions.
     for metric in ("test_rmse", "test_rmse_capped", "test_nasa_score", "val_rmse"):
         ranked = flat[~flat.model.isin(CONTROLS)]
+        # One row per block (subset x seed), one column per model; dropna keeps complete blocks.
         table = ranked.pivot_table(index=["subset", "seed"], columns="model", values=metric).dropna()
+        # Friedman needs at least 3 models; a ranking over a single block means nothing.
         if len(table) < 2 or table.shape[1] < 3:
             continue
         ranks = average_ranks(table)
@@ -144,6 +154,8 @@ def report(runs_path: Path, out_dir: Path, data_dir: Path) -> None:
             common = [s for s in seeds if (model, s) in by]
             if not common:
                 continue
+            # Seeds are stacked; the cluster id is the engine index, so resampling an engine
+            # takes its predictions from every seed together.
             res = cluster_bootstrap_rmse(np.tile(y, len(common)),
                                          np.concatenate([by[(REFERENCE, s)] for s in common]),
                                          np.concatenate([by[(model, s)] for s in common]),
@@ -155,7 +167,8 @@ def report(runs_path: Path, out_dir: Path, data_dir: Path) -> None:
 
 
 def export_predictions(runs: list[dict], data_dir: Path, path: Path) -> None:
-    truth = {s: read_rul(data_dir / f"RUL_{s}.txt") for s in {r["subset"] for r in runs}}
+    """One CSV row per run and test engine, with the true RUL from RUL_*.txt (unit u is line u)."""
+    truth ={s: read_rul(data_dir / f"RUL_{s}.txt") for s in {r["subset"] for r in runs}}
     rows = [pd.DataFrame({"subset": r["subset"], "seed": r["seed"], "model": r["model"], "unit": r["unit"],
                           "true_rul": truth[r["subset"]][np.asarray(r["unit"]) - 1], "pred": r["pred"]})
             for r in runs]
@@ -164,6 +177,7 @@ def export_predictions(runs: list[dict], data_dir: Path, path: Path) -> None:
 
 
 def print_summary(summary: dict) -> None:
+    """Console table per subset (models sorted by mean test RMSE) and the rank-test verdict."""
     for subset, models in summary["per_subset"].items():
         print(f"\n{subset}   test RMSE (mean ± std over seeds) | val RMSE | fit s | "
               f"change vs {REFERENCE} [95 % CI]")

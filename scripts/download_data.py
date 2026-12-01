@@ -31,6 +31,7 @@ FILES = {
 
 
 def sha256(path: Path) -> str:
+    """Hex SHA-256 of a file (the C-MAPSS files are small enough to read at once)."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -56,6 +57,7 @@ def fetch(name: str, sha: str, target: Path, mirror: str = MIRROR) -> None:
 
 
 def main(target: Path = ROOT / "data" / "raw") -> None:
+    """Fetch every file that is missing or has the wrong checksum; verified files are skipped."""
     target.mkdir(parents=True, exist_ok=True)
     for name, sha in FILES.items():
         fetch(name, sha, target)
