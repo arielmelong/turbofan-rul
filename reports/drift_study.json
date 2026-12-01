@@ -1,0 +1,413 @@
+{
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "summary": {
+    "no drift (unseen FD001 engines)": {
+      "alarm_rate_mean": 0.016,
+      "alarm_rate_min": 0.005,
+      "alarm_rate_max": 0.03
+    },
+    "early life (FD001 test engines)": {
+      "alarm_rate_mean": 0.5119999999999999,
+      "alarm_rate_min": 0.215,
+      "alarm_rate_max": 0.705
+    },
+    "other fault mode (FD003)": {
+      "alarm_rate_mean": 0.95,
+      "alarm_rate_min": 0.925,
+      "alarm_rate_max": 0.97
+    },
+    "six operating conditions (FD002)": {
+      "alarm_rate_mean": 1.0,
+      "alarm_rate_min": 1.0,
+      "alarm_rate_max": 1.0
+    },
+    "offset s_11 +0.25 std": {
+      "alarm_rate_mean": 0.030000000000000006,
+      "alarm_rate_min": 0.005,
+      "alarm_rate_max": 0.06
+    },
+    "offset s_11 +0.5 std": {
+      "alarm_rate_mean": 0.12000000000000002,
+      "alarm_rate_min": 0.02,
+      "alarm_rate_max": 0.22
+    },
+    "offset s_11 +1.0 std": {
+      "alarm_rate_mean": 0.791,
+      "alarm_rate_min": 0.53,
+      "alarm_rate_max": 0.99
+    },
+    "offset s_11 +2.0 std": {
+      "alarm_rate_mean": 1.0,
+      "alarm_rate_min": 1.0,
+      "alarm_rate_max": 1.0
+    },
+    "spread s_11 x2": {
+      "alarm_rate_mean": 0.121,
+      "alarm_rate_min": 0.005,
+      "alarm_rate_max": 0.35
+    },
+    "spread s_11 x3": {
+      "alarm_rate_mean": 0.638,
+      "alarm_rate_min": 0.005,
+      "alarm_rate_max": 1.0
+    }
+  },
+  "per_seed": {
+    "0": {
+      "setup": {
+        "reference_engines": 55,
+        "calibration_engines": 30,
+        "evaluation_engines": 15,
+        "engines_per_batch": 5,
+        "batches_per_scenario": 200,
+        "sensor": "s_11",
+        "sensor_std": 0.2683604647512348,
+        "threshold": 2.1359300737825806,
+        "n_batches": 300,
+        "quantile": 0.99,
+        "margin": 1.1,
+        "score_median": 0.47705275146099146,
+        "score_max": 3.3328981586561657,
+        "min_cycles": 899
+      },
+      "scenarios": {
+        "no drift (unseen FD001 engines)": {
+          "alarm_rate": 0.02,
+          "score_median": 0.4285,
+          "most_flagged": "s_6"
+        },
+        "early life (FD001 test engines)": {
+          "alarm_rate": 0.705,
+          "score_median": 2.9221,
+          "most_flagged": "s_3"
+        },
+        "other fault mode (FD003)": {
+          "alarm_rate": 0.95,
+          "score_median": 87.5745,
+          "most_flagged": "s_6"
+        },
+        "six operating conditions (FD002)": {
+          "alarm_rate": 1.0,
+          "score_median": 217.8607,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.25 std": {
+          "alarm_rate": 0.06,
+          "score_median": 0.5303,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +0.5 std": {
+          "alarm_rate": 0.22,
+          "score_median": 1.3805999999999998,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +1.0 std": {
+          "alarm_rate": 0.99,
+          "score_median": 4.7737,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +2.0 std": {
+          "alarm_rate": 1.0,
+          "score_median": 17.81945,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x2": {
+          "alarm_rate": 0.21,
+          "score_median": 1.9539499999999999,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x3": {
+          "alarm_rate": 1.0,
+          "score_median": 4.008900000000001,
+          "most_flagged": "s_11"
+        }
+      }
+    },
+    "1": {
+      "setup": {
+        "reference_engines": 55,
+        "calibration_engines": 30,
+        "evaluation_engines": 15,
+        "engines_per_batch": 5,
+        "batches_per_scenario": 200,
+        "sensor": "s_11",
+        "sensor_std": 0.26362156773097684,
+        "threshold": 3.198556202765505,
+        "n_batches": 300,
+        "quantile": 0.99,
+        "margin": 1.1,
+        "score_median": 0.5012115159766405,
+        "score_max": 5.7765679778451515,
+        "min_cycles": 866
+      },
+      "scenarios": {
+        "no drift (unseen FD001 engines)": {
+          "alarm_rate": 0.01,
+          "score_median": 0.82885,
+          "most_flagged": "s_13"
+        },
+        "early life (FD001 test engines)": {
+          "alarm_rate": 0.63,
+          "score_median": 4.0924,
+          "most_flagged": "s_20"
+        },
+        "other fault mode (FD003)": {
+          "alarm_rate": 0.94,
+          "score_median": 59.30805,
+          "most_flagged": "s_6"
+        },
+        "six operating conditions (FD002)": {
+          "alarm_rate": 1.0,
+          "score_median": 156.3197,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.25 std": {
+          "alarm_rate": 0.02,
+          "score_median": 0.8343,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +0.5 std": {
+          "alarm_rate": 0.05,
+          "score_median": 1.01575,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +1.0 std": {
+          "alarm_rate": 0.53,
+          "score_median": 3.3701499999999998,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +2.0 std": {
+          "alarm_rate": 1.0,
+          "score_median": 17.05505,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x2": {
+          "alarm_rate": 0.01,
+          "score_median": 2.31675,
+          "most_flagged": "s_13"
+        },
+        "spread s_11 x3": {
+          "alarm_rate": 1.0,
+          "score_median": 4.3713999999999995,
+          "most_flagged": "s_11"
+        }
+      }
+    },
+    "2": {
+      "setup": {
+        "reference_engines": 55,
+        "calibration_engines": 30,
+        "evaluation_engines": 15,
+        "engines_per_batch": 5,
+        "batches_per_scenario": 200,
+        "sensor": "s_11",
+        "sensor_std": 0.26461257476310196,
+        "threshold": 2.4718421418663654,
+        "n_batches": 300,
+        "quantile": 0.99,
+        "margin": 1.1,
+        "score_median": 0.47336174844399714,
+        "score_max": 2.7195862145154166,
+        "min_cycles": 915
+      },
+      "scenarios": {
+        "no drift (unseen FD001 engines)": {
+          "alarm_rate": 0.015,
+          "score_median": 0.5138,
+          "most_flagged": "s_11"
+        },
+        "early life (FD001 test engines)": {
+          "alarm_rate": 0.59,
+          "score_median": 2.90165,
+          "most_flagged": "s_17"
+        },
+        "other fault mode (FD003)": {
+          "alarm_rate": 0.97,
+          "score_median": 80.78955,
+          "most_flagged": "s_6"
+        },
+        "six operating conditions (FD002)": {
+          "alarm_rate": 1.0,
+          "score_median": 193.99295,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.25 std": {
+          "alarm_rate": 0.015,
+          "score_median": 0.66115,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +0.5 std": {
+          "alarm_rate": 0.15,
+          "score_median": 1.21635,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +1.0 std": {
+          "alarm_rate": 0.975,
+          "score_median": 4.76375,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +2.0 std": {
+          "alarm_rate": 1.0,
+          "score_median": 19.19975,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x2": {
+          "alarm_rate": 0.35,
+          "score_median": 2.37725,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x3": {
+          "alarm_rate": 1.0,
+          "score_median": 4.62465,
+          "most_flagged": "s_11"
+        }
+      }
+    },
+    "3": {
+      "setup": {
+        "reference_engines": 55,
+        "calibration_engines": 30,
+        "evaluation_engines": 15,
+        "engines_per_batch": 5,
+        "batches_per_scenario": 200,
+        "sensor": "s_11",
+        "sensor_std": 0.26768905564086215,
+        "threshold": 2.761713248335237,
+        "n_batches": 300,
+        "quantile": 0.99,
+        "margin": 1.1,
+        "score_median": 0.46634397526889393,
+        "score_max": 3.717453559125498,
+        "min_cycles": 927
+      },
+      "scenarios": {
+        "no drift (unseen FD001 engines)": {
+          "alarm_rate": 0.03,
+          "score_median": 0.4685,
+          "most_flagged": "s_6"
+        },
+        "early life (FD001 test engines)": {
+          "alarm_rate": 0.42,
+          "score_median": 2.2328,
+          "most_flagged": "s_4"
+        },
+        "other fault mode (FD003)": {
+          "alarm_rate": 0.965,
+          "score_median": 60.25065,
+          "most_flagged": "s_6"
+        },
+        "six operating conditions (FD002)": {
+          "alarm_rate": 1.0,
+          "score_median": 156.93155000000002,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.25 std": {
+          "alarm_rate": 0.05,
+          "score_median": 0.5482499999999999,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.5 std": {
+          "alarm_rate": 0.16,
+          "score_median": 1.1294,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +1.0 std": {
+          "alarm_rate": 0.89,
+          "score_median": 4.0905,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +2.0 std": {
+          "alarm_rate": 1.0,
+          "score_median": 12.6449,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x2": {
+          "alarm_rate": 0.03,
+          "score_median": 1.2984499999999999,
+          "most_flagged": "s_6"
+        },
+        "spread s_11 x3": {
+          "alarm_rate": 0.185,
+          "score_median": 2.5803000000000003,
+          "most_flagged": "s_11"
+        }
+      }
+    },
+    "4": {
+      "setup": {
+        "reference_engines": 55,
+        "calibration_engines": 30,
+        "evaluation_engines": 15,
+        "engines_per_batch": 5,
+        "batches_per_scenario": 200,
+        "sensor": "s_11",
+        "sensor_std": 0.2728989887803936,
+        "threshold": 2.5335867250552226,
+        "n_batches": 300,
+        "quantile": 0.99,
+        "margin": 1.1,
+        "score_median": 0.47648643722254735,
+        "score_max": 2.636252756773297,
+        "min_cycles": 943
+      },
+      "scenarios": {
+        "no drift (unseen FD001 engines)": {
+          "alarm_rate": 0.005,
+          "score_median": 0.5907,
+          "most_flagged": "s_9"
+        },
+        "early life (FD001 test engines)": {
+          "alarm_rate": 0.215,
+          "score_median": 1.5065,
+          "most_flagged": "s_2"
+        },
+        "other fault mode (FD003)": {
+          "alarm_rate": 0.925,
+          "score_median": 33.5894,
+          "most_flagged": "s_6"
+        },
+        "six operating conditions (FD002)": {
+          "alarm_rate": 1.0,
+          "score_median": 86.09934999999999,
+          "most_flagged": "s_6"
+        },
+        "offset s_11 +0.25 std": {
+          "alarm_rate": 0.005,
+          "score_median": 0.60185,
+          "most_flagged": "s_9"
+        },
+        "offset s_11 +0.5 std": {
+          "alarm_rate": 0.02,
+          "score_median": 0.9622999999999999,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +1.0 std": {
+          "alarm_rate": 0.57,
+          "score_median": 2.8085,
+          "most_flagged": "s_11"
+        },
+        "offset s_11 +2.0 std": {
+          "alarm_rate": 1.0,
+          "score_median": 8.8689,
+          "most_flagged": "s_11"
+        },
+        "spread s_11 x2": {
+          "alarm_rate": 0.005,
+          "score_median": 0.884,
+          "most_flagged": "s_9"
+        },
+        "spread s_11 x3": {
+          "alarm_rate": 0.005,
+          "score_median": 1.76795,
+          "most_flagged": "s_9"
+        }
+      }
+    }
+  }
+}

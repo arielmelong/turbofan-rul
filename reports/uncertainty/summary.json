@@ -1,0 +1,1280 @@
+{
+  "alpha": 0.1,
+  "methods": [
+    "QR",
+    "CP",
+    "CP-bins",
+    "CQR"
+  ],
+  "selection": {
+    "rule": "lowest mean validation Winkler score among methods with validation coverage >= 87% on every subset",
+    "eligible": [
+      "CP",
+      "CP-bins",
+      "CQR"
+    ],
+    "val_winkler": {
+      "CP": 55.644563590360406,
+      "CP-bins": 49.61826240162792,
+      "CQR": 61.143302274003716,
+      "QR": 64.94301534503705
+    },
+    "chosen": "CP-bins"
+  },
+  "test_winkler_chosen_minus_other": {
+    "FD001": {
+      "QR": {
+        "diff": -10.484830000000002,
+        "ci": [
+          -21.4805641,
+          0.06905734999999169
+        ]
+      },
+      "CP": {
+        "diff": -3.216459999999999,
+        "ci": [
+          -7.876870249999999,
+          2.875872149999999
+        ]
+      },
+      "CQR": {
+        "diff": -14.271886000000002,
+        "ci": [
+          -21.536491599999998,
+          -5.084289400000006
+        ]
+      }
+    },
+    "FD002": {
+      "QR": {
+        "diff": -15.576027027027028,
+        "ci": [
+          -21.728273513513514,
+          -9.942399536679547
+        ]
+      },
+      "CP": {
+        "diff": -6.262353667953669,
+        "ci": [
+          -8.600841138996142,
+          -3.8366428571428592
+        ]
+      },
+      "CQR": {
+        "diff": -13.822727413127414,
+        "ci": [
+          -18.121470386100384,
+          -9.51527250965251
+        ]
+      }
+    },
+    "FD003": {
+      "QR": {
+        "diff": -9.161542,
+        "ci": [
+          -18.990642250000004,
+          -0.7514090000000146
+        ]
+      },
+      "CP": {
+        "diff": -6.134860000000001,
+        "ci": [
+          -9.561825,
+          -3.0190056000000034
+        ]
+      },
+      "CQR": {
+        "diff": -3.8160299999999987,
+        "ci": [
+          -9.4820359,
+          0.814040549999999
+        ]
+      }
+    },
+    "FD004": {
+      "QR": {
+        "diff": -15.377745967741934,
+        "ci": [
+          -22.099812096774194,
+          -8.043331975806453
+        ]
+      },
+      "CP": {
+        "diff": -4.396734677419354,
+        "ci": [
+          -6.836854979838709,
+          -1.741185665322581
+        ]
+      },
+      "CQR": {
+        "diff": -13.783475,
+        "ci": [
+          -20.02306310483871,
+          -6.152699959677429
+        ]
+      }
+    }
+  },
+  "per_subset": {
+    "FD001": {
+      "QR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.7089815644458407,
+          "val_width": 39.65677417981813,
+          "val_winkler": 61.53033065435325,
+          "val_below": 0.18278591574367925,
+          "val_above": 0.10823251981048002,
+          "val_n": 2884.0,
+          "val_coverage_raw": 0.6606911642560885,
+          "val_engine_coverage_mean": 0.7052373867721254,
+          "val_engines_below_80": 0.82,
+          "val_coverage_0-30": 0.7103333333333334,
+          "val_coverage_30-75": 0.6962222222222222,
+          "val_coverage_75-150": 0.7182557233051309,
+          "val_width_0-30": 31.869058945592133,
+          "val_width_30-75": 46.55707832361632,
+          "val_width_75-150": 38.58628852627531,
+          "test_coverage": 0.774,
+          "test_width": 40.31877987260581,
+          "test_winkler": 56.856162603145414,
+          "test_below": 0.126,
+          "test_above": 0.1,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.734,
+          "test_near_coverage": 0.784,
+          "test_near_below": 0.21600000000000003,
+          "test_near_width": 37.599268763181556,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.020073141914464084,
+          "val_width": 1.2460567512037635,
+          "val_winkler": 2.6810346092204558,
+          "val_below": 0.0400284116411859,
+          "val_above": 0.02189608417865115,
+          "val_n": 76.27909281054674,
+          "val_coverage_raw": 0.021497880596867507,
+          "val_engine_coverage_mean": 0.021337725189255675,
+          "val_engines_below_80": 0.10368220676663857,
+          "val_coverage_0-30": 0.05190001070434484,
+          "val_coverage_30-75": 0.08162546201635075,
+          "val_coverage_75-150": 0.038273974746843915,
+          "val_width_0-30": 3.1962035422678774,
+          "val_width_30-75": 4.264170777556494,
+          "val_width_75-150": 1.3606113363758419,
+          "test_coverage": 0.015165750888103105,
+          "test_width": 0.9356883690224282,
+          "test_winkler": 1.105828739315317,
+          "test_below": 0.024083189157584593,
+          "test_above": 0.01414213562373095,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.02408318915758463,
+          "test_near_coverage": 0.03577708763999666,
+          "test_near_below": 0.035777087639996645,
+          "test_near_width": 2.0752226762070047,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.702,
+            0.848
+          ],
+          "winkler_ci": [
+            47.1436261,
+            69.96512624999998
+          ]
+        }
+      },
+      "CP": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9243409421902162,
+          "val_width": 43.5225453932094,
+          "val_winkler": 54.24006499600023,
+          "val_below": 0.05160122940970768,
+          "val_above": 0.024057828400076014,
+          "val_n": 2884.0,
+          "val_coverage_raw": 0.7998414101809982,
+          "val_engine_coverage_mean": 0.921150045090252,
+          "val_engines_below_80": 0.1,
+          "val_coverage_0-30": 1.0,
+          "val_coverage_30-75": 0.9102222222222223,
+          "val_coverage_75-150": 0.9005539307944597,
+          "val_width_0-30": 39.323155985853575,
+          "val_width_30-75": 49.92404461582,
+          "val_width_75-150": 41.168860431502694,
+          "test_coverage": 0.946,
+          "test_width": 43.40946063006989,
+          "test_winkler": 49.58777329569083,
+          "test_below": 0.02,
+          "test_above": 0.033999999999999996,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.8379999999999999,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 42.67356813153188,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.016791236428848284,
+          "val_width": 1.4412671502057364,
+          "val_winkler": 1.9814342535984746,
+          "val_below": 0.02414364637473426,
+          "val_above": 0.00793203340717302,
+          "val_n": 76.27909281054674,
+          "val_coverage_raw": 0.013736669429052311,
+          "val_engine_coverage_mean": 0.018241338902708844,
+          "val_engines_below_80": 0.049999999999999996,
+          "val_coverage_0-30": 0.0,
+          "val_coverage_30-75": 0.04570031201773707,
+          "val_coverage_75-150": 0.019230663544649213,
+          "val_width_0-30": 0.7950176357776741,
+          "val_width_30-75": 1.4746563493555176,
+          "val_width_75-150": 1.8925175133470262,
+          "test_coverage": 0.023021728866442666,
+          "test_width": 1.4438996514850477,
+          "test_winkler": 1.0883685363452562,
+          "test_below": 0.02,
+          "test_above": 0.005477225575051662,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.023874672772626625,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 1.0288027609242463,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.906,
+            0.978
+          ],
+          "winkler_ci": [
+            44.688814050000005,
+            55.95853529999999
+          ]
+        }
+      },
+      "CP-bins": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.93438479885221,
+          "val_width": 40.30581407008544,
+          "val_winkler": 47.75516098453798,
+          "val_below": 0.0453495589658032,
+          "val_above": 0.020265642181986822,
+          "val_n": 2884.0,
+          "val_coverage_raw": 0.8040309953753384,
+          "val_engine_coverage_mean": 0.9316676482328747,
+          "val_engines_below_80": 0.09,
+          "val_coverage_0-30": 0.9780000000000001,
+          "val_coverage_30-75": 0.8977777777777778,
+          "val_coverage_75-150": 0.9389715877367687,
+          "val_width_0-30": 20.057457377299215,
+          "val_width_30-75": 45.73551895527119,
+          "val_width_75-150": 45.53686048666453,
+          "test_coverage": 0.952,
+          "test_width": 39.83076254329899,
+          "test_winkler": 46.371249690564376,
+          "test_below": 0.018,
+          "test_above": 0.03,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.844,
+          "test_near_coverage": 0.976,
+          "test_near_below": 0.024,
+          "test_near_width": 21.499893521521027,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.014321402378257023,
+          "val_width": 1.3519051267476523,
+          "val_winkler": 1.178124227915611,
+          "val_below": 0.0194284171816091,
+          "val_above": 0.005536740570817067,
+          "val_n": 76.27909281054674,
+          "val_coverage_raw": 0.013883342762961104,
+          "val_engine_coverage_mean": 0.015595010960735105,
+          "val_engines_below_80": 0.08215838362577492,
+          "val_coverage_0-30": 0.011389566375513265,
+          "val_coverage_30-75": 0.02781109113507511,
+          "val_coverage_75-150": 0.018592205339404245,
+          "val_width_0-30": 0.49580205708287217,
+          "val_width_30-75": 1.1193272356604747,
+          "val_width_75-150": 2.041616032342547,
+          "test_coverage": 0.01303840481040526,
+          "test_width": 1.3139382057384974,
+          "test_winkler": 1.4303717130802356,
+          "test_below": 0.013038404810405297,
+          "test_above": 0.0,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.015165750888103105,
+          "test_near_coverage": 0.021908902300206676,
+          "test_near_below": 0.021908902300206645,
+          "test_near_width": 0.5220540793319554,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.914,
+            0.982
+          ],
+          "winkler_ci": [
+            39.552305700000005,
+            55.66969609999997
+          ]
+        }
+      },
+      "CQR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9410479478438972,
+          "val_width": 56.00904712659068,
+          "val_winkler": 62.2030208167876,
+          "val_below": 0.051698606733801264,
+          "val_above": 0.007253445422301422,
+          "val_n": 2884.0,
+          "val_coverage_raw": 0.8072325351554601,
+          "val_engine_coverage_mean": 0.9368595796386506,
+          "val_engines_below_80": 0.09,
+          "val_coverage_0-30": 0.9883333333333333,
+          "val_coverage_30-75": 0.8784444444444445,
+          "val_coverage_75-150": 0.9620256874604562,
+          "val_width_0-30": 61.25700960481803,
+          "val_width_30-75": 66.38967865143402,
+          "val_width_75-150": 47.12713121511031,
+          "test_coverage": 0.9640000000000001,
+          "test_width": 55.54074550458087,
+          "test_winkler": 60.64308607502877,
+          "test_below": 0.022,
+          "test_above": 0.014000000000000002,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.8539999999999999,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 67.34461364425655,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.01280065329017622,
+          "val_width": 7.92096533742346,
+          "val_winkler": 7.8676611685553315,
+          "val_below": 0.017365124198052233,
+          "val_above": 0.007336451289842302,
+          "val_n": 76.27909281054674,
+          "val_coverage_raw": 0.007069700718639317,
+          "val_engine_coverage_mean": 0.014413107887828071,
+          "val_engines_below_80": 0.07416198487095664,
+          "val_coverage_0-30": 0.003726779962499632,
+          "val_coverage_30-75": 0.051433764190125415,
+          "val_coverage_75-150": 0.018731985597770687,
+          "val_width_0-30": 26.53852946075055,
+          "val_width_30-75": 7.354793088817652,
+          "val_width_75-150": 1.940075990610323,
+          "test_coverage": 0.01140175425099139,
+          "test_width": 6.683150180412817,
+          "test_winkler": 5.163144402113448,
+          "test_below": 0.00447213595499958,
+          "test_above": 0.00894427190999916,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.01140175425099139,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 22.184715959648532,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.924,
+            0.992
+          ],
+          "winkler_ci": [
+            55.280467200000004,
+            68.00628995000001
+          ]
+        }
+      }
+    },
+    "FD002": {
+      "QR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.7547425364192857,
+          "val_width": 40.648518301986975,
+          "val_winkler": 63.889103914049244,
+          "val_below": 0.18968145420620108,
+          "val_above": 0.0555760093745132,
+          "val_n": 7518.6,
+          "val_coverage_raw": 0.6593188828999216,
+          "val_engine_coverage_mean": 0.7403938070566013,
+          "val_engines_below_80": 0.4653846153846154,
+          "val_coverage_0-30": 0.6825641025641025,
+          "val_coverage_30-75": 0.74,
+          "val_coverage_75-150": 0.7956411889449898,
+          "val_width_0-30": 45.38338915055788,
+          "val_width_30-75": 44.849528780323126,
+          "val_width_75-150": 35.873683851823,
+          "test_coverage": 0.8,
+          "test_width": 38.57584597553917,
+          "test_winkler": 56.14986726624547,
+          "test_below": 0.13436293436293437,
+          "test_above": 0.06563706563706564,
+          "test_n": 259.0,
+          "test_coverage_raw": 0.6231660231660231,
+          "test_near_coverage": 0.8233333333333335,
+          "test_near_below": 0.17666666666666667,
+          "test_near_width": 46.57424440613229,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.042112665420376776,
+          "val_width": 0.9313367999658794,
+          "val_winkler": 5.177556191261671,
+          "val_below": 0.04517645619851563,
+          "val_above": 0.009108425014308303,
+          "val_n": 97.17149787875042,
+          "val_coverage_raw": 0.03607327594371691,
+          "val_engine_coverage_mean": 0.04476320429622108,
+          "val_engines_below_80": 0.059893890393836295,
+          "val_coverage_0-30": 0.04793654720073128,
+          "val_coverage_30-75": 0.06660472686917829,
+          "val_coverage_75-150": 0.028816371589971464,
+          "val_width_0-30": 1.5853908968016601,
+          "val_width_30-75": 0.9661513458158321,
+          "val_width_75-150": 1.6800208728088966,
+          "test_coverage": 0.012629673539610928,
+          "test_width": 1.0788210103358922,
+          "test_winkler": 1.9464404411963967,
+          "test_below": 0.009613822083388988,
+          "test_above": 0.008190426036909816,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.010431857981549247,
+          "test_near_coverage": 0.019002923751652273,
+          "test_near_below": 0.0190029237516523,
+          "test_near_width": 1.6439427199735555,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.7567374517374518,
+            0.8401737451737451
+          ],
+          "winkler_ci": [
+            49.65605723938225,
+            64.08812472972973
+          ]
+        }
+      },
+      "CP": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9275810896130791,
+          "val_width": 38.67480090469421,
+          "val_winkler": 49.51828222762985,
+          "val_below": 0.05116376077118463,
+          "val_above": 0.02125514961573634,
+          "val_n": 7518.6,
+          "val_coverage_raw": 0.7998776530921845,
+          "val_engine_coverage_mean": 0.9208856487141958,
+          "val_engines_below_80": 0.15,
+          "val_coverage_0-30": 0.9994871794871795,
+          "val_coverage_30-75": 0.9275213675213674,
+          "val_coverage_75-150": 0.8967123395785427,
+          "val_width_0-30": 35.71023956751419,
+          "val_width_30-75": 44.04136066406448,
+          "val_width_75-150": 36.47845489203727,
+          "test_coverage": 0.9312741312741313,
+          "test_width": 37.14178186490888,
+          "test_winkler": 46.83621395225019,
+          "test_below": 0.040926640926640924,
+          "test_above": 0.027799227799227798,
+          "test_n": 259.0,
+          "test_coverage_raw": 0.7196911196911197,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 34.812285390569784,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.006600614564510175,
+          "val_width": 0.5785307946500183,
+          "val_winkler": 2.515288376636746,
+          "val_below": 0.009999876352731854,
+          "val_above": 0.005255251277764859,
+          "val_n": 97.17149787875042,
+          "val_coverage_raw": 0.007900044919954484,
+          "val_engine_coverage_mean": 0.01018203334801775,
+          "val_engines_below_80": 0.028523840334983317,
+          "val_coverage_0-30": 0.0011467015269229666,
+          "val_coverage_30-75": 0.01577612014516512,
+          "val_coverage_75-150": 0.007324636662824936,
+          "val_width_0-30": 0.715145336390425,
+          "val_width_30-75": 1.0159023848836155,
+          "val_width_75-150": 0.43742909557823473,
+          "test_coverage": 0.005726794198529456,
+          "test_width": 0.6522740642246037,
+          "test_winkler": 1.2310407178575813,
+          "test_below": 0.007013861824164072,
+          "test_above": 0.005034133131430618,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.005855502273398858,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 0.5205361039762474,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.9011583011583012,
+            0.9583011583011583
+          ],
+          "winkler_ci": [
+            42.05170760617761,
+            52.248998706563704
+          ]
+        }
+      },
+      "CP-bins": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9341802600689588,
+          "val_width": 35.01215802065428,
+          "val_winkler": 42.91812869894898,
+          "val_below": 0.0489815461331186,
+          "val_above": 0.01683819379792259,
+          "val_n": 7518.6,
+          "val_coverage_raw": 0.8020992042792903,
+          "val_engine_coverage_mean": 0.927974775670765,
+          "val_engines_below_80": 0.13461538461538464,
+          "val_coverage_0-30": 0.9628205128205127,
+          "val_coverage_30-75": 0.9113675213675213,
+          "val_coverage_75-150": 0.9367596531934765,
+          "val_width_0-30": 15.893518337888372,
+          "val_width_30-75": 38.30987862067106,
+          "val_width_75-150": 41.12153205766534,
+          "test_coverage": 0.9366795366795367,
+          "test_width": 33.56644380826219,
+          "test_winkler": 40.573847362713515,
+          "test_below": 0.036293436293436294,
+          "test_above": 0.02702702702702703,
+          "test_n": 259.0,
+          "test_coverage_raw": 0.7212355212355213,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 16.439634885076334,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.01318578294784513,
+          "val_width": 0.4277387311102492,
+          "val_winkler": 2.587912990991435,
+          "val_below": 0.012644488841576847,
+          "val_above": 0.0022639141572414995,
+          "val_n": 97.17149787875042,
+          "val_coverage_raw": 0.009229930388743483,
+          "val_engine_coverage_mean": 0.0162052500669212,
+          "val_engines_below_80": 0.04079462199153158,
+          "val_coverage_0-30": 0.021709864387020647,
+          "val_coverage_30-75": 0.02872259069117646,
+          "val_coverage_75-150": 0.007213756941952999,
+          "val_width_0-30": 0.2315712937745773,
+          "val_width_30-75": 0.44695529861512306,
+          "val_width_75-150": 0.5743020741080495,
+          "test_coverage": 0.008459035637145436,
+          "test_width": 0.42373995050463464,
+          "test_winkler": 1.0418554033992067,
+          "test_below": 0.007013861824164072,
+          "test_above": 0.002730142012303272,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.008370456906825773,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 0.2535367600931685,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.9080888030888031,
+            0.962934362934363
+          ],
+          "winkler_ci": [
+            36.43094214285714,
+            45.055140579150574
+          ]
+        }
+      },
+      "CQR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9266130054743605,
+          "val_width": 49.75338326587113,
+          "val_winkler": 58.94311093013785,
+          "val_below": 0.06341417626343189,
+          "val_above": 0.009972818262207552,
+          "val_n": 7518.6,
+          "val_coverage_raw": 0.7959184411007457,
+          "val_engine_coverage_mean": 0.9163152048621207,
+          "val_engines_below_80": 0.15384615384615385,
+          "val_coverage_0-30": 0.9839743589743589,
+          "val_coverage_30-75": 0.8835042735042735,
+          "val_coverage_75-150": 0.9297872016618018,
+          "val_width_0-30": 56.25643175100422,
+          "val_width_30-75": 55.840397683274375,
+          "val_width_75-150": 42.99469805868023,
+          "test_coverage": 0.9482625482625483,
+          "test_width": 47.482861116279715,
+          "test_winkler": 54.39662406177955,
+          "test_below": 0.047876447876447875,
+          "test_above": 0.003861003861003861,
+          "test_n": 259.0,
+          "test_coverage_raw": 0.7281853281853282,
+          "test_near_coverage": 0.9966666666666667,
+          "test_near_below": 0.003333333333333333,
+          "test_near_width": 57.923537505976014,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.01277911900653478,
+          "val_width": 1.1043090533325894,
+          "val_winkler": 3.465721778869724,
+          "val_below": 0.01415015381282764,
+          "val_above": 0.005691391920756518,
+          "val_n": 97.17149787875042,
+          "val_coverage_raw": 0.006701531736557144,
+          "val_engine_coverage_mean": 0.015244365909605323,
+          "val_engines_below_80": 0.03597747487282636,
+          "val_coverage_0-30": 0.009475477884034965,
+          "val_coverage_30-75": 0.020148111085294143,
+          "val_coverage_75-150": 0.012764511833073252,
+          "val_width_0-30": 3.394447093215156,
+          "val_width_30-75": 1.399752042847103,
+          "val_width_75-150": 1.6439324426141573,
+          "test_coverage": 0.007526482119543616,
+          "test_width": 1.088964115677814,
+          "test_winkler": 1.8363211254073626,
+          "test_below": 0.005855502273398881,
+          "test_above": 0.004728744677187603,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.007526482119543616,
+          "test_near_coverage": 0.007453559924999287,
+          "test_near_below": 0.007453559924999299,
+          "test_near_width": 3.524439925526124,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.9219884169884169,
+            0.9714478764478763
+          ],
+          "winkler_ci": [
+            50.11376405405406,
+            59.49007048262548
+          ]
+        }
+      }
+    },
+    "FD003": {
+      "QR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.6807842665937436,
+          "val_width": 28.689719524384913,
+          "val_winkler": 67.74341203760682,
+          "val_below": 0.2107077413638881,
+          "val_above": 0.1085079920423683,
+          "val_n": 2943.2,
+          "val_coverage_raw": 0.6023202262220207,
+          "val_engine_coverage_mean": 0.6771724523707137,
+          "val_engines_below_80": 0.72,
+          "val_coverage_0-30": 0.78,
+          "val_coverage_30-75": 0.6548888888888889,
+          "val_coverage_75-150": 0.6556715460723972,
+          "val_width_0-30": 20.094547923676068,
+          "val_width_30-75": 34.81594745384949,
+          "val_width_75-150": 28.379494234851858,
+          "test_coverage": 0.72,
+          "test_width": 28.35548788830339,
+          "test_winkler": 53.8073014780918,
+          "test_below": 0.166,
+          "test_above": 0.11400000000000002,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.66,
+          "test_near_coverage": 0.9099999999999999,
+          "test_near_below": 0.09,
+          "test_near_width": 19.617630855355678,
+          "val_coverage_HPC": 0.6583260766185204,
+          "val_coverage_fan": 0.7059875003583612
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.052289333339072014,
+          "val_width": 1.8035433153901341,
+          "val_winkler": 16.81961120381583,
+          "val_below": 0.0733873757179154,
+          "val_above": 0.03883776805524073,
+          "val_n": 38.232185393984516,
+          "val_coverage_raw": 0.05465860638940602,
+          "val_engine_coverage_mean": 0.053225092371676656,
+          "val_engines_below_80": 0.12549900398011135,
+          "val_coverage_0-30": 0.04688934965545063,
+          "val_coverage_30-75": 0.07807324829136697,
+          "val_coverage_75-150": 0.07595324860036429,
+          "val_width_0-30": 3.9058654459957443,
+          "val_width_30-75": 4.2640863559777245,
+          "val_width_75-150": 3.3029966423048642,
+          "test_coverage": 0.0254950975679639,
+          "test_width": 0.9855667376937187,
+          "test_winkler": 2.011442721771936,
+          "test_below": 0.026076809620810583,
+          "test_above": 0.011401754250991379,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.02915475947422652,
+          "test_near_coverage": 0.06519202405202651,
+          "test_near_below": 0.0651920240520265,
+          "test_near_width": 1.9941464217723535,
+          "val_coverage_HPC": 0.04492727094919803,
+          "val_coverage_fan": 0.057105525698330425
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.638,
+            0.792
+          ],
+          "winkler_ci": [
+            41.59781985,
+            69.50515484999998
+          ]
+        }
+      },
+      "CP": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9010889038354541,
+          "val_width": 39.458386764822585,
+          "val_winkler": 57.81356318069724,
+          "val_below": 0.05538995622413664,
+          "val_above": 0.043521139940409105,
+          "val_n": 2943.2,
+          "val_coverage_raw": 0.7712728660463244,
+          "val_engine_coverage_mean": 0.8981035704227545,
+          "val_engines_below_80": 0.19,
+          "val_coverage_0-30": 0.9996666666666666,
+          "val_coverage_30-75": 0.9173333333333333,
+          "val_coverage_75-150": 0.8497882911216535,
+          "val_width_0-30": 36.6152776216246,
+          "val_width_30-75": 45.86535541355534,
+          "val_width_75-150": 36.63180958758437,
+          "test_coverage": 0.922,
+          "test_width": 39.43808976069457,
+          "test_winkler": 50.78051786848611,
+          "test_below": 0.044,
+          "test_above": 0.033999999999999996,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.796,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 38.48448298884517,
+          "val_coverage_HPC": 0.8565825049015844,
+          "val_coverage_fan": 0.9513517387689573
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.03961488355163192,
+          "val_width": 1.470900141170554,
+          "val_winkler": 8.020106723738461,
+          "val_below": 0.03453524584666275,
+          "val_above": 0.02091310540850885,
+          "val_n": 38.232185393984516,
+          "val_coverage_raw": 0.02746274637133196,
+          "val_engine_coverage_mean": 0.04013379959093993,
+          "val_engines_below_80": 0.09617692030835673,
+          "val_coverage_0-30": 0.0007453559924999434,
+          "val_coverage_30-75": 0.04930755082034836,
+          "val_coverage_75-150": 0.053247545184764995,
+          "val_width_0-30": 0.6443511418097801,
+          "val_width_30-75": 1.189452375707009,
+          "val_width_75-150": 2.2051250477208417,
+          "test_coverage": 0.013038404810405314,
+          "test_width": 1.1483580348640714,
+          "test_winkler": 1.543491814174368,
+          "test_below": 0.01140175425099138,
+          "test_above": 0.005477225575051661,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.00894427190999916,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 0.9735278486089147,
+          "val_coverage_HPC": 0.04147593138390722,
+          "val_coverage_fan": 0.030430704119834038
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.874,
+            0.964
+          ],
+          "winkler_ci": [
+            43.74353485,
+            59.69070765
+          ]
+        }
+      },
+      "CP-bins": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9024105805485425,
+          "val_width": 36.378490164534284,
+          "val_winkler": 51.31187000259727,
+          "val_below": 0.05434985841284708,
+          "val_above": 0.04323956103861045,
+          "val_n": 2943.2,
+          "val_coverage_raw": 0.7687905899900116,
+          "val_engine_coverage_mean": 0.8997481834454863,
+          "val_engines_below_80": 0.18,
+          "val_coverage_0-30": 0.9653333333333333,
+          "val_coverage_30-75": 0.8957777777777778,
+          "val_coverage_75-150": 0.8800889425476279,
+          "val_width_0-30": 17.631897885274405,
+          "val_width_30-75": 42.495759363680975,
+          "val_width_75-150": 40.331895480613596,
+          "test_coverage": 0.9480000000000001,
+          "test_width": 37.2414457204348,
+          "test_winkler": 44.645719445436576,
+          "test_below": 0.038,
+          "test_above": 0.014000000000000002,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.8100000000000002,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 18.375742789048296,
+          "val_coverage_HPC": 0.8533082169259222,
+          "val_coverage_fan": 0.9603007367908031
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.033467609809085724,
+          "val_width": 1.3781625248058433,
+          "val_winkler": 7.320044067631755,
+          "val_below": 0.026917412953691995,
+          "val_above": 0.025631153222350114,
+          "val_n": 38.232185393984516,
+          "val_coverage_raw": 0.02179747847588755,
+          "val_engine_coverage_mean": 0.03360819145809957,
+          "val_engines_below_80": 0.1036822067666386,
+          "val_coverage_0-30": 0.015916448515084412,
+          "val_coverage_30-75": 0.03816306792026054,
+          "val_coverage_75-150": 0.04580285778261437,
+          "val_width_0-30": 0.5041134066928347,
+          "val_width_30-75": 1.2890298221757157,
+          "val_width_75-150": 2.881456106940746,
+          "test_coverage": 0.008366600265340755,
+          "test_width": 1.2853683571653771,
+          "test_winkler": 0.647997885357099,
+          "test_below": 0.00447213595499958,
+          "test_above": 0.01140175425099138,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.0,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 0.7328288877705013,
+          "val_coverage_HPC": 0.03023837091077748,
+          "val_coverage_fan": 0.025525585093386625
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.91,
+            0.98
+          ],
+          "winkler_ci": [
+            38.1717381,
+            52.50725299999999
+          ]
+        }
+      },
+      "CQR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9050618760061973,
+          "val_width": 42.16223352117673,
+          "val_winkler": 55.48445021677971,
+          "val_below": 0.06491109054226922,
+          "val_above": 0.030027033451533614,
+          "val_n": 2943.2,
+          "val_coverage_raw": 0.7755683355308678,
+          "val_engine_coverage_mean": 0.9021437435847279,
+          "val_engines_below_80": 0.2,
+          "val_coverage_0-30": 0.9973333333333333,
+          "val_coverage_30-75": 0.8877777777777778,
+          "val_coverage_75-150": 0.8773309631400551,
+          "val_width_0-30": 36.731250904595186,
+          "val_width_30-75": 50.97558992292122,
+          "val_width_75-150": 38.8451810902714,
+          "test_coverage": 0.946,
+          "test_width": 41.024351495315535,
+          "test_winkler": 48.46183303823666,
+          "test_below": 0.048,
+          "test_above": 0.006,
+          "test_n": 100.0,
+          "test_coverage_raw": 0.798,
+          "test_near_coverage": 0.99,
+          "test_near_below": 0.01,
+          "test_near_width": 36.08588202432542,
+          "val_coverage_HPC": 0.8892558645924694,
+          "val_coverage_fan": 0.9225552593102261
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.04351909196733261,
+          "val_width": 2.8617354460211963,
+          "val_winkler": 10.405444180820961,
+          "val_below": 0.0417140382675591,
+          "val_above": 0.017528263945972507,
+          "val_n": 38.232185393984516,
+          "val_coverage_raw": 0.0329122415562814,
+          "val_engine_coverage_mean": 0.04476939569803165,
+          "val_engines_below_80": 0.13693063937629155,
+          "val_coverage_0-30": 0.004346134936801774,
+          "val_coverage_30-75": 0.05472151719794002,
+          "val_coverage_75-150": 0.05719634991409533,
+          "val_width_0-30": 6.947893362456058,
+          "val_width_30-75": 5.460624479381849,
+          "val_width_75-150": 3.683066719221283,
+          "test_coverage": 0.008944271909999175,
+          "test_width": 0.9929387263474805,
+          "test_winkler": 1.871179650113201,
+          "test_below": 0.008366600265340755,
+          "test_above": 0.005477225575051661,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.010954451150103338,
+          "test_near_coverage": 0.02236067977499793,
+          "test_near_below": 0.0223606797749979,
+          "test_near_width": 3.5554879708221163,
+          "val_coverage_HPC": 0.037137113280651904,
+          "val_coverage_fan": 0.044999677505536295
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.902,
+            0.98
+          ],
+          "winkler_ci": [
+            41.0672985,
+            59.25506275
+          ]
+        }
+      }
+    },
+    "FD004": {
+      "QR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.8147083789742183,
+          "val_width": 49.25451168721761,
+          "val_winkler": 66.60921477413892,
+          "val_below": 0.1333031858989388,
+          "val_above": 0.05198843512684288,
+          "val_n": 7329.0,
+          "val_coverage_raw": 0.7037462566790247,
+          "val_engine_coverage_mean": 0.8076092800577733,
+          "val_engines_below_80": 0.296,
+          "val_coverage_0-30": 0.7302666666666666,
+          "val_coverage_30-75": 0.8142222222222223,
+          "val_coverage_75-150": 0.8505850235443191,
+          "val_width_0-30": 53.305835029327056,
+          "val_width_30-75": 57.020814454237765,
+          "val_width_75-150": 42.67143355317593,
+          "test_coverage": 0.7903225806451613,
+          "test_width": 45.36326681735725,
+          "test_winkler": 66.29829255564059,
+          "test_below": 0.1467741935483871,
+          "test_above": 0.06290322580645161,
+          "test_n": 248.0,
+          "test_coverage_raw": 0.5685483870967742,
+          "test_near_coverage": 0.573076923076923,
+          "test_near_below": 0.4269230769230769,
+          "test_near_width": 52.76587643220794,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.027678103554176738,
+          "val_width": 2.608680932086733,
+          "val_winkler": 3.286841385492163,
+          "val_below": 0.021984503800787775,
+          "val_above": 0.02047759817664619,
+          "val_n": 39.74921382870355,
+          "val_coverage_raw": 0.025335282094010526,
+          "val_engine_coverage_mean": 0.027837062446403243,
+          "val_engines_below_80": 0.08648699324175861,
+          "val_coverage_0-30": 0.02244301425586342,
+          "val_coverage_30-75": 0.057798286958253696,
+          "val_coverage_75-150": 0.040907230993067416,
+          "val_width_0-30": 5.276064178016883,
+          "val_width_30-75": 3.087891889416265,
+          "val_width_75-150": 1.8798081597457583,
+          "test_coverage": 0.00987697476928701,
+          "test_width": 2.09804773542871,
+          "test_winkler": 1.4547379219264212,
+          "test_below": 0.004597481552819102,
+          "test_above": 0.008361468287632142,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.0057024740418269715,
+          "test_near_coverage": 0.016089615894886056,
+          "test_near_below": 0.016089615894886077,
+          "test_near_width": 5.191720404202992,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.7443548387096774,
+            0.8387096774193549
+          ],
+          "winkler_ci": [
+            58.528082016129034,
+            74.96379483870969
+          ]
+        }
+      },
+      "CP": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9178009273932911,
+          "val_width": 46.354958251302904,
+          "val_winkler": 61.00634395711431,
+          "val_below": 0.04768656051715599,
+          "val_above": 0.0345125120895528,
+          "val_n": 7329.0,
+          "val_coverage_raw": 0.7862394026901438,
+          "val_engine_coverage_mean": 0.9128169460766109,
+          "val_engines_below_80": 0.148,
+          "val_coverage_0-30": 0.9998666666666667,
+          "val_coverage_30-75": 0.8946666666666667,
+          "val_coverage_75-150": 0.8979954920002348,
+          "val_width_0-30": 43.56599618909189,
+          "val_width_30-75": 54.17176023150474,
+          "val_width_75-150": 42.605866373471514,
+          "test_coverage": 0.9387096774193548,
+          "test_width": 44.85037850290953,
+          "test_winkler": 55.317258973445064,
+          "test_below": 0.0282258064516129,
+          "test_above": 0.03306451612903226,
+          "test_n": 248.0,
+          "test_coverage_raw": 0.6862903225806452,
+          "test_near_coverage": 1.0,
+          "test_near_below": 0.0,
+          "test_near_width": 44.02573749166787,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.023134420728202182,
+          "val_width": 1.012528771533155,
+          "val_winkler": 5.374497191172949,
+          "val_below": 0.010848411596600525,
+          "val_above": 0.017009577445644603,
+          "val_n": 39.74921382870355,
+          "val_coverage_raw": 0.017053165070997522,
+          "val_engine_coverage_mean": 0.023337764274900193,
+          "val_engines_below_80": 0.07694153624668539,
+          "val_coverage_0-30": 0.00029814239699996236,
+          "val_coverage_30-75": 0.02570871975818592,
+          "val_coverage_75-150": 0.03750304187233485,
+          "val_width_0-30": 0.9729844675389678,
+          "val_width_30-75": 1.4816802819546258,
+          "val_width_75-150": 1.0093735332669067,
+          "test_coverage": 0.005980805231528756,
+          "test_width": 1.0488597375312612,
+          "test_winkler": 1.065794067440046,
+          "test_below": 0.009016403135079797,
+          "test_above": 0.005257421294518266,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.007756203250673961,
+          "test_near_coverage": 0.0,
+          "test_near_below": 0.0,
+          "test_near_width": 0.8880048667956244,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.910483870967742,
+            0.964516129032258
+          ],
+          "winkler_ci": [
+            48.827343588709674,
+            63.10306502016129
+          ]
+        }
+      },
+      "CP-bins": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9252119034811003,
+          "val_width": 43.32974632019452,
+          "val_winkler": 56.48788992042747,
+          "val_below": 0.045500983772806716,
+          "val_above": 0.029287112746093014,
+          "val_n": 7329.0,
+          "val_coverage_raw": 0.7881698692107164,
+          "val_engine_coverage_mean": 0.9206304118249043,
+          "val_engines_below_80": 0.132,
+          "val_coverage_0-30": 0.968,
+          "val_coverage_30-75": 0.9018666666666666,
+          "val_coverage_75-150": 0.921987862249322,
+          "val_width_0-30": 26.839401881408456,
+          "val_width_30-75": 51.12614155921711,
+          "val_width_75-150": 45.33517119748859,
+          "test_coverage": 0.9483870967741936,
+          "test_width": 41.8211161196351,
+          "test_winkler": 50.92051019477541,
+          "test_below": 0.030645161290322583,
+          "test_above": 0.02096774193548387,
+          "test_n": 248.0,
+          "test_coverage_raw": 0.6879032258064516,
+          "test_near_coverage": 0.9538461538461538,
+          "test_near_below": 0.046153846153846156,
+          "test_near_width": 27.557771503620465,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.0234428236436347,
+          "val_width": 0.9987411107438278,
+          "val_winkler": 5.982532839786135,
+          "val_below": 0.010170473207909576,
+          "val_above": 0.016734758495426803,
+          "val_n": 39.74921382870355,
+          "val_coverage_raw": 0.01832776226703318,
+          "val_engine_coverage_mean": 0.023392001348586107,
+          "val_engines_below_80": 0.057619441163551735,
+          "val_coverage_0-30": 0.005206833117271125,
+          "val_coverage_30-75": 0.030898319903184153,
+          "val_coverage_75-150": 0.030232027373669947,
+          "val_width_0-30": 1.2226556953569974,
+          "val_width_30-75": 1.730222430627645,
+          "val_width_75-150": 1.1544406332869113,
+          "test_coverage": 0.00874172717285438,
+          "test_width": 0.9737924256193183,
+          "test_winkler": 0.7510619838478899,
+          "test_below": 0.008361468287632148,
+          "test_above": 0.004417117399235212,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.009282955188081763,
+          "test_near_coverage": 0.02192645048267572,
+          "test_near_below": 0.02192645048267573,
+          "test_near_width": 1.317877670820433,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.9209677419354839,
+            0.9717741935483871
+          ],
+          "winkler_ci": [
+            44.40249153225807,
+            59.92081219758065
+          ]
+        }
+      },
+      "CQR": {
+        "mean": {
+          "reference_width": 118.0,
+          "val_coverage": 0.9252319716369792,
+          "val_width": 59.66207320353129,
+          "val_winkler": 67.9426271323097,
+          "val_below": 0.05712317412342782,
+          "val_above": 0.017644854239593017,
+          "val_n": 7329.0,
+          "val_coverage_raw": 0.7884923572331921,
+          "val_engine_coverage_mean": 0.9192647634094108,
+          "val_engines_below_80": 0.10800000000000001,
+          "val_coverage_0-30": 0.9416,
+          "val_coverage_30-75": 0.8912000000000001,
+          "val_coverage_75-150": 0.9398303049520885,
+          "val_width_0-30": 73.44933543945288,
+          "val_width_30-75": 68.94056823553261,
+          "val_width_75-150": 48.06781805879184,
+          "test_coverage": 0.9080645161290322,
+          "test_width": 55.52099491831674,
+          "test_winkler": 64.70395443810153,
+          "test_below": 0.07419354838709677,
+          "test_above": 0.017741935483870968,
+          "test_n": 248.0,
+          "test_coverage_raw": 0.6475806451612903,
+          "test_near_coverage": 0.8423076923076923,
+          "test_near_below": 0.15769230769230771,
+          "test_near_width": 73.47786383242266,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "std": {
+          "reference_width": 0.0,
+          "val_coverage": 0.02257693155080161,
+          "val_width": 6.218717879786345,
+          "val_winkler": 3.87341385237112,
+          "val_below": 0.012583552953799511,
+          "val_above": 0.01274468299930371,
+          "val_n": 39.74921382870355,
+          "val_coverage_raw": 0.01713541094941868,
+          "val_engine_coverage_mean": 0.023034192904400494,
+          "val_engines_below_80": 0.05019960159204453,
+          "val_coverage_0-30": 0.01774260409297347,
+          "val_coverage_30-75": 0.039177216861176506,
+          "val_coverage_75-150": 0.02814139792646042,
+          "val_width_0-30": 18.11584982711534,
+          "val_width_30-75": 6.09065082855841,
+          "val_width_75-150": 1.9439758883106695,
+          "test_coverage": 0.011893452583671459,
+          "test_width": 5.622183026727156,
+          "test_winkler": 4.147335008844668,
+          "test_below": 0.007324960534106837,
+          "test_above": 0.009282955188081725,
+          "test_n": 0.0,
+          "test_coverage_raw": 0.009710963369993778,
+          "test_near_coverage": 0.03440104580768906,
+          "test_near_below": 0.03440104580768908,
+          "test_near_width": 17.59282689989759,
+          "val_coverage_HPC": NaN,
+          "val_coverage_fan": NaN
+        },
+        "test_ci": {
+          "coverage_ci": [
+            0.8741935483870967,
+            0.9379032258064516
+          ],
+          "winkler_ci": [
+            59.552757822580645,
+            70.69067673387096
+          ]
+        }
+      }
+    }
+  }
+}

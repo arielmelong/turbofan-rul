@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+data/raw/
+mlruns/
+mlflow.db
+.vscode/
+*.part
+data/ncmapss/
+
+# static demo built by scripts/build_static_demo.py
+site/
+prof.out

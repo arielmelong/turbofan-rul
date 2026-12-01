@@ -1,0 +1,11 @@
+{
+  "_comment": "Maximum allowed test metrics. Set about 15 % above the five-seed means in the README; tighten them when the models improve.",
+  "FD001": {
+    "baseline": {"rmse_max": 16.0, "nasa_score_max": 450},
+    "cnn": {"rmse_max": 18.0, "nasa_score_max": 700}
+  },
+  "FD003": {
+    "baseline": {"rmse_max": 16.5, "nasa_score_max": 500},
+    "cnn": {"rmse_max": 18.5, "nasa_score_max": 800}
+  }
+}

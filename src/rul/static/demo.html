@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turbofan RUL demo</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d2125; --muted: #5f6b76; --line: #dde1e5;
+  --pred: #2563eb; --band: rgba(37, 99, 235, .16); --truth: #1d2125; --cap: #9aa4ae;
+  --ok: #15803d; --plan: #b45309; --replace: #b91c1c; --accent: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417; --panel: #1b1e22; --text: #e8eaed; --muted: #9aa4ae; --line: #2c3137;
+    --pred: #6ea0ff; --band: rgba(110, 160, 255, .2); --truth: #e8eaed; --cap: #6b7480;
+    --ok: #4ade80; --plan: #fbbf24; --replace: #f87171; --accent: #6ea0ff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+       font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+h2 { font-size: 1.05rem; margin: 0 0 10px; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); max-width: 70ch; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
+select, button, input[type=range] { font: inherit; }
+select, button { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card .k { font-size: .8rem; color: var(--muted); }
+.card .v { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .s { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600; color: #fff; }
+.badge.ok { background: var(--ok); } .badge.plan { background: var(--plan); } .badge.replace { background: var(--replace); }
+@media (prefers-color-scheme: dark) { .badge { color: #111; } }
+svg { width: 100%; height: auto; display: block; }
+.axis text { fill: var(--muted); font-size: 11px; }
+.axis line, .grid line { stroke: var(--line); }
+.slider { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+.slider input { flex: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .82rem; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .82rem; margin: 8px 0 0; }
+.muted { color: var(--muted); font-size: .85rem; }
+a { color: var(--accent); }
+.error { color: var(--replace); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turbofan remaining useful life</h1>
+  <p class="lead">Pick an engine from NASA's C-MAPSS test set and replay its history. After every flight
+    cycle, the served model predicts how many cycles are left, gives a conformal prediction interval and
+    recommends <b>ok</b>, <b>plan</b> or <b>replace</b>. The dashed line is the true remaining life.</p>
+
+  <div class="panel controls">
+    <label>Subset
+      <select id="subset">
+        <option value="FD001">FD001: one operating condition, one fault mode</option>
+        <option value="FD002">FD002: six operating conditions, one fault mode</option>
+        <option value="FD003">FD003: one operating condition, two fault modes</option>
+        <option value="FD004">FD004: six operating conditions, two fault modes</option>
+      </select>
+    </label>
+    <label>Test engine
+      <select id="engine"></select>
+    </label>
+    <button id="random">Random engine</button>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">Cycle</div><div class="v" id="c-cycle">–</div><div class="s" id="c-cycles"></div></div>
+    <div class="card"><div class="k">Predicted RUL</div><div class="v" id="c-rul">–</div><div class="s" id="c-int"></div></div>
+    <div class="card"><div class="k">True RUL</div><div class="v" id="c-true">–</div><div class="s" id="c-err"></div></div>
+    <div class="card"><div class="k">Recommendation</div><div class="v" id="c-rec">–</div><div class="s" id="c-bound"></div></div>
+  </div>
+
+  <div class="panel">
+    <svg id="chart" viewBox="0 0 900 340" role="img" aria-label="Predicted and true remaining useful life by cycle"></svg>
+    <div class="legend">
+      <span><i style="border-color:var(--pred)"></i>prediction</span>
+      <span><i style="border-color:var(--band);border-top-width:8px"></i>interval</span>
+      <span><i style="border-color:var(--truth);border-top-style:dashed"></i>true RUL</span>
+      <span><i style="border-color:var(--cap);border-top-style:dotted"></i>cap of 125 (the model never predicts more)</span>
+      <span><i style="border-color:var(--ok);border-top-width:6px"></i><i style="border-color:var(--plan);border-top-width:6px"></i><i style="border-color:var(--replace);border-top-width:6px"></i>recommendation</span>
+    </div>
+    <div class="slider">
+      <button id="play">Play</button>
+      <input id="cycle" type="range" min="1" max="1" value="1" aria-label="Cycle">
+    </div>
+    <p class="muted" id="status"></p>
+  </div>
+
+  <div class="panel" id="static-panel" hidden>
+    <h2>About this page</h2>
+    <p class="muted">The answers shown here were computed in advance by the served model, with the same code as
+      the API's <code>POST /predict</code>, after every recorded cycle of every test engine. The API itself
+      (prediction, interval, recommendation and drift check, documented at <code>/docs</code>) runs from the
+      project repository with <code>make docker</code>, which serves this page live.</p>
+  </div>
+
+  <div class="panel" id="api-panel">
+    <h2>Call the API yourself</h2>
+    <p class="muted">Sends the recorded cycles 1 to <span id="k-api">–</span> of this engine to
+      <code>POST /predict</code>, the endpoint a maintenance system would call. The answer is the point under
+      the cursor above. All endpoints are documented at <a href="docs">/docs</a>, where they can also be tried.</p>
+    <button class="primary" id="send">Send to /predict</button>
+    <pre id="api-out" hidden></pre>
+  </div>
+
+  <p class="muted" style="margin-top:16px">How to read it: the decision bound is the prediction minus the
+    interval half-width near failure. The model says <b>replace</b> when that bound falls to the lead time
+    (10 cycles needed to organise a replacement), and <b>plan</b> within 20 cycles of that. The test engines
+    stop before failure; their true remaining life comes from NASA's RUL files. Data: C-MAPSS (Saxena et al.,
+    2008), simulated. The study behind the model, including where it fails, is in the
+    <a href="https://github.com/arielmelong/turbofan-rul">project repository</a>.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let engines = [], traj = null, timer = null;
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// Static build (scripts/build_static_demo.py): answers precomputed per subset in <dir>/<subset>.json
+const STATIC = document.querySelector('meta[name="demo-data"]')?.content;
+const precomputed = {};
+const REC = { o: "ok", p: "plan", r: "replace" };
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+
+async function subsetData(subset) {
+  if (!precomputed[subset]) precomputed[subset] = await getJSON(`${STATIC}/${subset}.json`);
+  return precomputed[subset];
+}
+
+async function fetchEngines(subset) {
+  if (!STATIC) return getJSON(`demo/engines?subset=${subset}`);
+  const d = await subsetData(subset);
+  return Object.entries(d.engines).map(([u, e]) => ({ engine: +u, cycles: e.rul.length, true_rul: e.true_rul }));
+}
+
+async function fetchTrajectory(subset, engine) {
+  if (!STATIC) return getJSON(`demo/trajectory?subset=${subset}&engine=${engine}`);
+  const d = await subsetData(subset), e = d.engines[engine], n = e.rul.length;
+  const cycles = Array.from({ length: n }, (_, k) => k + 1);
+  return { subset, engine: +engine, model: d.model, level: d.level, lead_time: d.lead_time, rul_cap: d.rul_cap,
+           cycles, true_rul: cycles.map(k => e.true_rul + n - k), rul: e.rul, lower: e.lower, upper: e.upper,
+           decision_bound: e.decision_bound, recommendation: [...e.recommendation].map(c => REC[c]) };
+}
+
+async function loadSubset() {
+  const subset = $("subset").value;
+  $("status").textContent = "Loading engines…";
+  engines = await fetchEngines(subset);
+  $("engine").innerHTML = engines
+    .map(e => `<option value="${e.engine}">engine ${e.engine}: ${e.cycles} cycles recorded, ${e.true_rul} left</option>`)
+    .join("");
+  // default: the longest history among engines close to failure, so all three recommendations show
+  const near = engines.filter(e => e.true_rul <= 20);
+  const pick = (near.length ? near : engines).reduce((a, b) => (b.cycles > a.cycles ? b : a));
+  $("engine").value = pick.engine;
+  await loadEngine();
+}
+
+async function loadEngine() {
+  stop();
+  const subset = $("subset").value, engine = $("engine").value;
+  $("status").textContent = "Replaying the engine through the model…";
+  $("api-out").hidden = true;
+  try {
+    traj = await fetchTrajectory(subset, engine);
+  } catch (err) {
+    $("status").innerHTML = `<span class="error">${err.message}</span>`;
+    return;
+  }
+  const n = traj.cycles.length;
+  $("cycle").max = n;
+  $("cycle").value = n;
+  $("status").textContent = `${traj.model}, interval level ${Math.round(traj.level * 100)} %, lead time ${traj.lead_time} cycles.`;
+  update();
+}
+
+function update() {
+  if (!traj) return;
+  const i = +$("cycle").value - 1, n = traj.cycles.length;
+  $("c-cycle").textContent = i + 1;
+  $("c-cycles").textContent = `of ${n} recorded`;
+  $("c-rul").textContent = traj.rul[i].toFixed(1);
+  $("c-int").textContent = `${Math.round(traj.level * 100)} % interval [${traj.lower[i].toFixed(1)}, ${traj.upper[i].toFixed(1)}]`;
+  const t = traj.true_rul[i];
+  $("c-true").textContent = t.toFixed(0);
+  const scored = Math.min(t, traj.rul_cap), err = traj.rul[i] - scored;
+  const inside = traj.lower[i] <= scored && scored <= traj.upper[i];
+  $("c-err").textContent = `error ${err >= 0 ? "+" : ""}${err.toFixed(1)} vs capped truth, ${inside ? "inside" : "outside"} the interval`;
+  const rec = traj.recommendation[i];
+  $("c-rec").innerHTML = `<span class="badge ${rec}">${rec}</span>`;
+  $("c-bound").textContent = `decision bound ${traj.decision_bound[i].toFixed(1)}`;
+  $("k-api").textContent = i + 1;
+  draw(i);
+}
+
+function draw(cur) {
+  const W = 900, H = 340, m = { l: 44, r: 12, t: 12, b: 52 }, w = W - m.l - m.r, h = H - m.t - m.b;
+  const n = traj.cycles.length;
+  const ymax = Math.max(traj.rul_cap + 10, ...traj.true_rul);
+  const x = c => m.l + (n === 1 ? w / 2 : ((c - 1) / (n - 1)) * w);
+  const y = v => m.t + h - (Math.min(v, ymax) / ymax) * h;
+  const path = arr => arr.map((v, k) => `${k ? "L" : "M"}${x(k + 1).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const step = ymax > 200 ? 50 : 25;
+  let s = `<g class="grid">`;
+  for (let v = 0; v <= ymax; v += step) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>`;
+  s += `</g><g class="axis">`;
+  for (let v = 0; v <= ymax; v += step) s += `<text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const xstep = Math.max(1, Math.ceil(n / 8 / 10) * 10);
+  for (let c = xstep; c <= n; c += xstep) s += `<text x="${x(c)}" y="${m.t + h + 16}" text-anchor="middle">${c}</text>`;
+  s += `<text x="${m.l + w / 2}" y="${H - 6}" text-anchor="middle">cycle</text>`;
+  s += `<text transform="translate(12 ${m.t + h / 2}) rotate(-90)" text-anchor="middle">cycles left</text></g>`;
+  const band = path(traj.upper) + traj.lower.map((v, k) => `L${x(n - k).toFixed(1)},${y(traj.lower[n - 1 - k]).toFixed(1)}`).join("") + "Z";
+  s += `<path d="${band}" fill="${css("--band")}" stroke="none"/>`;
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(traj.rul_cap)}" y2="${y(traj.rul_cap)}" stroke="${css("--cap")}" stroke-dasharray="2 4"/>`;
+  s += `<path d="${path(traj.true_rul)}" fill="none" stroke="${css("--truth")}" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  s += `<path d="${path(traj.rul)}" fill="none" stroke="${css("--pred")}" stroke-width="2"/>`;
+  // recommendation strip
+  const colour = { ok: css("--ok"), plan: css("--plan"), replace: css("--replace") };
+  const bw = n === 1 ? w : w / (n - 1);
+  traj.recommendation.forEach((r, k) => {
+    s += `<rect x="${(x(k + 1) - bw / 2).toFixed(1)}" y="${m.t + h + 22}" width="${(bw + 0.5).toFixed(1)}" height="6" fill="${colour[r]}"/>`;
+  });
+  s += `<line x1="${x(cur + 1)}" x2="${x(cur + 1)}" y1="${m.t}" y2="${m.t + h + 28}" stroke="${css("--text")}" stroke-width="1"/>`;
+  s += `<circle cx="${x(cur + 1)}" cy="${y(traj.rul[cur])}" r="4" fill="${css("--pred")}"/>`;
+  $("chart").innerHTML = s;
+}
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "Play"; }
+$("play").onclick = () => {
+  if (timer) return stop();
+  if (+$("cycle").value >= +$("cycle").max) $("cycle").value = 1;
+  $("play").textContent = "Pause";
+  timer = setInterval(() => {
+    const c = +$("cycle").value;
+    if (c >= +$("cycle").max) return stop();
+    $("cycle").value = c + 1;
+    update();
+  }, Math.max(15, 4000 / +$("cycle").max));
+};
+$("cycle").oninput = update;
+$("subset").onchange = () => loadSubset().catch(e => ($("status").innerHTML = `<span class="error">${e.message}</span>`));
+$("engine").onchange = loadEngine;
+$("random").onclick = () => {
+  $("engine").value = engines[Math.floor(Math.random() * engines.length)].engine;
+  loadEngine();
+};
+$("send").onclick = async () => {
+  const subset = $("subset").value, engine = $("engine").value, k = +$("cycle").value;
+  $("send").disabled = true;
+  try {
+    const body = await getJSON(`demo/engine?subset=${subset}&engine=${engine}`);
+    body.cycles = body.cycles.slice(0, k);
+    const answer = await getJSON(`predict?subset=${subset}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const first = JSON.stringify(body.cycles[0]);
+    $("api-out").textContent =
+      `POST /predict?subset=${subset}\n{"cycles": [${first.slice(0, 120)}…, … ${k} cycles]}\n\n` +
+      JSON.stringify(answer, null, 2);
+  } catch (err) {
+    $("api-out").textContent = String(err.message);
+  }
+  $("api-out").hidden = false;
+  $("send").disabled = false;
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", update);
+if (STATIC) { $("api-panel").hidden = true; $("static-panel").hidden = false; }
+loadSubset().catch(e => ($("status").innerHTML = `<span class="error">${e.message}</span>`));
+</script>
+</body>
+</html>

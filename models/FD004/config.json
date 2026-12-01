@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "subset": "FD004",
+  "model": "GradientBoosting+features",
+  "window": 30,
+  "rul_cap": 125,
+  "default_level": 0.97,
+  "default_lead_time": 10,
+  "sklearn_version": "1.9.1",
+  "validation": {
+    "rmse": 17.58142781006314,
+    "rmse_near": 10.101214899445141,
+    "late_share_30": 0.6697456492637216,
+    "rmse_capped125_all": 14.374398341815336,
+    "n_windows": 36714
+  }
+}

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,benchmark,ncmapss]"
+      - name: Lint
+        run: ruff check .
+      - name: Unit tests
+        run: pytest -q
+      - name: Train end to end (short run)
+        run: |
+          python scripts/download_data.py
+          python -m rul.train --subset FD001 --epochs 3
+      - name: Quality gate (baseline must meet the limits in quality_gate.json)
+        run: python scripts/quality_gate.py --subset FD001 --models baseline
+      - name: Served model (FD001), then the API on a real test engine
+        run: |
+          python -m rul.serve --subsets FD001 --out-dir /tmp/models
+          RUL_MODEL_DIR=/tmp/models/FD001 python scripts/api_smoke.py
+      - name: Bootstrap evaluation (confidence intervals, paired comparison)
+        run: python scripts/evaluate_predictions.py --subset FD001 --n-boot 1000
+      - name: Drift study (five seeds, about 20 s)
+        run: python scripts/drift_study.py
+      # The full studies take hours (make cv, make benchmark, make uncertainty, make decisions); CI runs a small slice of each
+      # so that the scripts and their reports cannot silently break.
+      - name: Cross-validation study (smoke run, FD001, two configurations)
+        run: python scripts/cv_study.py --subsets FD001 --configs default age --n-boot 200 --out-dir /tmp/cv
+      - name: Model benchmark (smoke run, FD001, one seed, three models)
+        run: python scripts/benchmark.py --subsets FD001 --seeds 0 --models GB GB+features MiniRocket --out-dir /tmp/bench
+      - name: Prediction intervals (smoke run, FD001, one seed)
+        run: python scripts/uncertainty_study.py --subsets FD001 --seeds 0 --out-dir /tmp/uncertainty
+      - name: Maintenance decisions (smoke run, FD001, one seed)
+        run: python scripts/decision_study.py --subsets FD001 --seeds 0 --n-boot 200 --out-dir /tmp/decisions
+      - name: Data augmentation (smoke run, FD001, one seed, gradient boosting)
+        run: python scripts/augmentation_study.py --subsets FD001 --seeds 0 --models GB --augmentations none offset --threads 1 --out-dir /tmp/augmentation
+      - name: Drift alarm against model harm (smoke run, FD001, one seed, two sensors)
+        run: python scripts/drift_harm_study.py --subsets FD001 --seeds 0 --sensors s_3 s_11 --threads 2 --out-dir /tmp/drift_harm
