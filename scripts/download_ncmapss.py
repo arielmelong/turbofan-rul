@@ -241,13 +241,14 @@ def main() -> None:
         if stem in UNREADABLE:
             tmp.unlink()
             print(f"{stem}: {size / 1e9:.2f} GB checked, skipped (truncated in the archive)", flush=True)
-            continue
-        df = reduce(tmp)
-        df.to_parquet(out, index=False)
-        tmp.unlink()
-        print(f"{stem}: {size / 1e9:.2f} GB checked, {len(df):,} rows kept, "
-              f"{df.unit.nunique()} engines ({s.done / 1e9:.1f} GB read, {time.time() - t0:.0f} s)",
-              flush=True)
+        else:
+            df = reduce(tmp)
+            df.to_parquet(out, index=False)
+            tmp.unlink()
+            print(f"{stem}: {size / 1e9:.2f} GB checked, {len(df):,} rows kept, "
+                  f"{df.unit.nunique()} engines ({s.done / 1e9:.1f} GB read, {time.time() - t0:.0f} s)",
+                  flush=True)
+        # Checked for skipped files too, so that --until DS08d also stops there.
         if a.until and a.until in stem:
             break
     print(f"done: {sorted(x.name for x in a.out_dir.glob('*.parquet'))}")

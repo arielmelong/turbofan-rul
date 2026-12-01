@@ -160,6 +160,19 @@ def test_predict_rejects_oversized_request(client):
     assert client.post("/predict", json={"cycles": cycles}).status_code == 422
 
 
+def test_standardised_drift_monitor_without_model_answers_503(artifacts, tmp_path, monkeypatch):
+    # The monitor is there but the model artifacts are not: a clean 503, not a server error.
+    src, train = artifacts["three"]
+    for name in ("config.json", "drift_monitor.json"):
+        (tmp_path / name).write_bytes((src / name).read_bytes())
+    c = _client(monkeypatch, tmp_path)
+    batch = train[train.unit.isin([1, 2, 3, 4, 5])]
+    r = c.post("/monitor/drift", json={"cycles": cycles_of(batch, settings=True)})
+    assert r.status_code == 503
+    api._load.cache_clear()
+    api._load_monitor.cache_clear()
+
+
 def test_v1_artifacts_are_not_served(tmp_path, monkeypatch):
     (tmp_path / "config.json").write_text(json.dumps({"subset": "FD001", "served_model": "baseline"}))
     c = _client(monkeypatch, tmp_path)

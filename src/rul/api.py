@@ -282,7 +282,13 @@ def monitor_drift(req: DriftRequest, subset: Subset | None = SUBSET_QUERY) -> Dr
         df[SETTING_COLS] = pd.DataFrame(settings)[SETTING_COLS].to_numpy(float)
         df.insert(0, "cycle", np.arange(1, len(df) + 1))
         df.insert(0, "unit", 0)                         # order is irrelevant to the PSI
-        df = load_artifacts(subset).pipe.normalise(df)[monitor.features]
+        # The regime standardisation lives in the model's pipeline: without the model
+        # artifacts the monitor cannot read these sensors, so answer 503 like /predict.
+        try:
+            pipe = load_artifacts(subset).pipe
+        except FileNotFoundError as e:
+            raise HTTPException(503, "Model not built yet. Run `make models` first.") from e
+        df = pipe.normalise(df)[monitor.features]
     return DriftResponse(**monitor.check(df))
 
 
